@@ -1,0 +1,2 @@
+﻿# Core dependencies will be added here (e.g., langgraph, crewai, openai, python-dotenv)
+python-dotenv>=1.0.0
