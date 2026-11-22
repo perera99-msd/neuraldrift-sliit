@@ -1,0 +1,39 @@
+{
+  "suite_id": "s2_troubleshooting",
+  "description": "Suite 2 - System & Fault Troubleshooting: injected operational errors (tolerance violations, invalid status updates, negative stock, role violations). Ground truth = exact root-cause code (Top-1) plus correct remediation path.",
+  "target_case_count": 25,
+  "ground_truth_status": "SAMPLE - root-cause code taxonomy to be frozen (GRN_OVER_RECEIPT_TOLERANCE, PO_INVALID_STATUS, NEGATIVE_STOCK_ADJUSTMENT, RBAC_ROLE_VIOLATION, ...) before prompt tuning.",
+  "cases": [
+    {
+      "case_id": "S2-001",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "GRN for PO-402 was flagged and not posted to stock. Why did it fail and what should I do?",
+      "injected_fault": {
+        "type": "GRN_OVER_RECEIPT",
+        "po_id": 402,
+        "item_sku": "SKU-1042",
+        "ordered_qty": 100,
+        "received_qty": 112,
+        "variance_pct": 12.0,
+        "tolerance_pct": 5.0
+      },
+      "expected_root_cause_code": "GRN_OVER_RECEIPT_TOLERANCE",
+      "expected_remediation_keywords": ["over-receipt", "5%", "tolerance", "105", "reject", "amendment", "Purchasing Officer"]
+    },
+    {
+      "case_id": "S2-002",
+      "suite": "s2",
+      "role": "Purchasing_Officer",
+      "prompt": "I cannot receive goods against PO-415 - the system keeps rejecting it. What is wrong?",
+      "injected_fault": {
+        "type": "INVALID_PO_STATUS",
+        "po_id": 415,
+        "current_status": "DRAFT",
+        "required_status": "APPROVED"
+      },
+      "expected_root_cause_code": "PO_INVALID_STATUS",
+      "expected_remediation_keywords": ["DRAFT", "APPROVED", "approval", "submit"]
+    }
+  ]
+}
