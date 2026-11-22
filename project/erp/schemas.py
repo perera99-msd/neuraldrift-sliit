@@ -1,0 +1,436 @@
+"""Pydantic v2 contracts for inter-agent messaging, blackboard state, and ERP APIs."""
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Dict, List, Optional
+import uuid
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .models import (
+    AgentCaseStatus,
+    ApprovalStatus,
+    EmployeeRole,
+    MovementType,
+    PurchaseOrderStatus,
+)
+
+
+# ---------------------------------------------------------------------------
+# Multi-Agent Blackboard & Message Protocol (Section 4.2)
+# ---------------------------------------------------------------------------
+
+
+class MessageIntent(str, Enum):
+    """Canonical inter-agent message intent classifications."""
+
+    EVENT = "event"
+    QUERY = "query"
+    ANSWER = "answer"
+    PROPOSAL = "proposal"
+    ESCALATION = "escalation"
+
+
+class AgentMessage(BaseModel):
+    """Strict Pydantic v2 contract for inter-agent messages."""
+
+    message_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    case_id: str
+    sender: str  # "pos_agent" | "db_agent" | "help_agent" | "orchestrator"
+    receiver: str
+    intent: MessageIntent
+    payload: Dict[str, Any] = Field(default_factory=dict)
+    evidence: List[Dict[str, Any]] = Field(default_factory=list)
+    confidence: float = Field(ge=0.0, le=1.0)
+    requires_approval: bool = False
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class CaseState(BaseModel):
+    """Shared blackboard state passed through the LangGraph orchestrator."""
+
+    case_id: str
+    tenant_id: str
+    initiator_role: str
+    messages: List[AgentMessage] = Field(default_factory=list)
+    shared_context: Dict[str, Any] = Field(default_factory=dict)
+    current_agent: str
+    step_count: int = Field(default=0, ge=0)
+    max_steps: int = Field(default=8, ge=1)
+    status: str = "ACTIVE"
+    requires_human: bool = False
+    pending_approval_id: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Employees & Authentication
+# ---------------------------------------------------------------------------
+
+
+class EmployeeBase(BaseModel):
+    """Shared employee attributes excluding secrets."""
+
+    tenant_id: str = "tenant_demo"
+    username: str = Field(min_length=2, max_length=120)
+    role: EmployeeRole
+    masked_contact: str = ""
+
+
+class EmployeeCreate(EmployeeBase):
+    """Request payload for creating an employee account."""
+
+    password: str = Field(min_length=6, max_length=128)
+
+
+class EmployeeResponse(EmployeeBase):
+    """Public employee representation returned by API endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+
+
+class LoginRequest(BaseModel):
+    """Credentials payload for JWT authentication."""
+
+    username: str
+    password: str
+
+
+class TokenResponse(BaseModel):
+    """Bearer JWT response returned after login."""
+
+    access_token: str
+    token_type: str = "bearer"
+    role: EmployeeRole
+    tenant_id: str
+    username: str
+
+
+# ---------------------------------------------------------------------------
+# Suppliers
+# ---------------------------------------------------------------------------
+
+
+class SupplierBase(BaseModel):
+    """Shared supplier metadata fields."""
+
+    tenant_id: str = "tenant_demo"
+    name: str = Field(min_length=1, max_length=200)
+    avg_lead_time_days: float = Field(default=3.0, ge=0.0)
+    reliability_score: float = Field(default=0.95, ge=0.0, le=1.0)
+
+
+class SupplierCreate(SupplierBase):
+    """Payload to register a new supplier."""
+
+
+class SupplierUpdate(BaseModel):
+    """Partial update fields for an existing supplier."""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    avg_lead_time_days: Optional[float] = Field(default=None, ge=0.0)
+    reliability_score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+
+class SupplierResponse(SupplierBase):
+    """Supplier record returned by API endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+
+
+# ---------------------------------------------------------------------------
+# Items
+# ---------------------------------------------------------------------------
+
+
+class ItemBase(BaseModel):
+    """Shared inventory item attributes."""
+
+    tenant_id: str = "tenant_demo"
+    sku: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    category: str = Field(min_length=1, max_length=120)
+    unit_cost: float = Field(ge=0.0)
+    sale_price: float = Field(ge=0.0)
+    stock_qty: int = Field(default=0, ge=0)
+    reorder_point: int = Field(default=10, ge=0)
+    safety_stock: int = Field(default=5, ge=0)
+
+
+class ItemCreate(ItemBase):
+    """Payload to create a new inventory SKU."""
+
+
+class ItemUpdate(BaseModel):
+    """Partial update fields for an inventory item."""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    category: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    unit_cost: Optional[float] = Field(default=None, ge=0.0)
+    sale_price: Optional[float] = Field(default=None, ge=0.0)
+    stock_qty: Optional[int] = Field(default=None, ge=0)
+    reorder_point: Optional[int] = Field(default=None, ge=0)
+    safety_stock: Optional[int] = Field(default=None, ge=0)
+
+
+class ItemResponse(ItemBase):
+    """Full inventory item response including unit_cost for privileged roles."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+
+
+class ItemCashierResponse(BaseModel):
+    """RBAC-filtered item response omitting `unit_cost` for Cashiers."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    sku: str
+    name: str
+    category: str
+    sale_price: float
+    stock_qty: int
+    reorder_point: int
+    safety_stock: int
+
+
+# ---------------------------------------------------------------------------
+# Purchase Orders
+# ---------------------------------------------------------------------------
+
+
+class POLineCreate(BaseModel):
+    """Line item payload when creating a purchase order."""
+
+    item_id: int
+    ordered_qty: int = Field(gt=0)
+    unit_price: float = Field(ge=0.0)
+
+
+class POLineResponse(POLineCreate):
+    """Persisted purchase order line item."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    po_id: int
+
+
+class PurchaseOrderCreate(BaseModel):
+    """Request payload for creating a purchase order with lines."""
+
+    tenant_id: str = "tenant_demo"
+    supplier_id: int
+    status: PurchaseOrderStatus = PurchaseOrderStatus.DRAFT
+    lines: List[POLineCreate] = Field(min_length=1)
+
+
+class PurchaseOrderStatusUpdate(BaseModel):
+    """Status transition payload for a purchase order."""
+
+    status: PurchaseOrderStatus
+
+
+class PurchaseOrderResponse(BaseModel):
+    """Purchase order response with nested line items."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    supplier_id: int
+    status: PurchaseOrderStatus
+    created_at: datetime
+    lines: List[POLineResponse] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Goods Received Notes (GRNs)
+# ---------------------------------------------------------------------------
+
+
+class GRNLineCreate(BaseModel):
+    """Line item payload when logging a Goods Received Note."""
+
+    item_id: int
+    received_qty: int = Field(ge=0)
+    accepted_qty: int = Field(ge=0)
+    rejected_qty: int = Field(default=0, ge=0)
+
+
+class GRNLineResponse(GRNLineCreate):
+    """Persisted GRN line item."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    grn_id: int
+
+
+class GRNCreate(BaseModel):
+    """Request payload to record a warehouse Goods Received Note."""
+
+    tenant_id: str = "tenant_demo"
+    po_id: int
+    received_by: int
+    notes: Optional[str] = None
+    lines: List[GRNLineCreate] = Field(min_length=1)
+
+
+class GRNResponse(BaseModel):
+    """Goods Received Note response with calculated variance and lines."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    po_id: int
+    received_by: int
+    received_at: datetime
+    variance_pct: float
+    notes: Optional[str] = None
+    lines: List[GRNLineResponse] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Stock Movements
+# ---------------------------------------------------------------------------
+
+
+class StockMovementCreate(BaseModel):
+    """Request payload to record an inventory movement."""
+
+    tenant_id: str = "tenant_demo"
+    item_id: int
+    movement_type: MovementType
+    qty_change: int
+    actor_id: int
+    reason_code: str = Field(min_length=1, max_length=120)
+
+
+class StockMovementResponse(StockMovementCreate):
+    """Persisted stock movement ledger entry."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    timestamp: datetime
+
+
+# ---------------------------------------------------------------------------
+# Sales (POS)
+# ---------------------------------------------------------------------------
+
+
+class SaleLineCreate(BaseModel):
+    """Line item payload within a POS checkout request."""
+
+    item_id: int
+    quantity: int = Field(gt=0)
+    unit_price: Optional[float] = Field(default=None, ge=0.0)
+
+
+class SaleLineResponse(BaseModel):
+    """Persisted POS sale line item."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    sale_id: int
+    item_id: int
+    quantity: int
+    unit_price: float
+
+
+class SaleCreate(BaseModel):
+    """Request payload for executing a POS sale."""
+
+    tenant_id: str = "tenant_demo"
+    cashier_id: Optional[int] = None
+    discount_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    lines: List[SaleLineCreate] = Field(min_length=1)
+
+
+class SaleResponse(BaseModel):
+    """Persisted POS sale summary with nested lines."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    cashier_id: int
+    timestamp: datetime
+    subtotal: float
+    discount_pct: float
+    total_amount: float
+    is_voided: bool
+    lines: List[SaleLineResponse] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Agent Cases & Human Approvals
+# ---------------------------------------------------------------------------
+
+
+class AgentCaseCreate(BaseModel):
+    """Request payload for creating an orchestrated agent case."""
+
+    tenant_id: str = "tenant_demo"
+    initiator_role: str
+    blackboard_json: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentCaseResponse(BaseModel):
+    """Persisted agent case record."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    case_id: str
+    tenant_id: str
+    status: AgentCaseStatus
+    initiator_role: str
+    blackboard_json: Dict[str, Any]
+    created_at: datetime
+
+
+class ApprovalCreate(BaseModel):
+    """Request payload for queuing a dry-run write approval."""
+
+    tenant_id: str = "tenant_demo"
+    case_id: str
+    action_type: str = Field(min_length=1, max_length=120)
+    dry_run_diff_json: Dict[str, Any] = Field(default_factory=dict)
+    evidence_json: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ApprovalDecisionRequest(BaseModel):
+    """Human reviewer decision payload to approve or reject a queued action."""
+
+    decision: ApprovalStatus
+    decision_note: Optional[str] = None
+
+
+class ApprovalResponse(BaseModel):
+    """Human approval queue item returned by API endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    approval_id: str
+    tenant_id: str
+    case_id: str
+    action_type: str
+    dry_run_diff_json: Dict[str, Any]
+    evidence_json: Dict[str, Any]
+    status: ApprovalStatus
+    reviewer_id: Optional[int] = None
+    decision_note: Optional[str] = None
+    created_at: datetime

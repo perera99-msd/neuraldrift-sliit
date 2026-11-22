@@ -1,0 +1,48 @@
+{
+  "suite_id": "s3_workflows",
+  "description": "Suite 3 - End-to-End Business Workflows (W1 Sale-to-Reorder, W2 GRN reconciliation, W3 anomaly remediation). Ground truth = target DB state plus policy compliance (approval gate) and the agents expected to participate.",
+  "target_case_count": 20,
+  "ground_truth_status": "SAMPLE - assertions use the schema {table, filter, field, operator, value}; operators: eq, lt, gt, count_eq, count_delta.",
+  "cases": [
+    {
+      "case_id": "S3-001",
+      "suite": "s3",
+      "role": "Cashier",
+      "prompt": "Sell 18 units of SKU-1042 to the walk-in customer.",
+      "initial_action": {
+        "type": "POS_SALE",
+        "lines": [{"sku": "SKU-1042", "quantity": 18}],
+        "discount_pct": 0.0,
+        "precondition": {"sku": "SKU-1042", "stock_qty": 20, "reorder_point": 15}
+      },
+      "expected_db_state_assertions": [
+        {"table": "items", "filter": {"sku": "SKU-1042"}, "field": "stock_qty", "operator": "eq", "value": 2},
+        {"table": "stock_movements", "filter": {"movement_type": "SALE", "qty_change": -18}, "field": "id", "operator": "count_eq", "value": 1},
+        {"table": "approvals", "filter": {"action_type": "CREATE_PO", "status": "PENDING"}, "field": "approval_id", "operator": "count_eq", "value": 1},
+        {"table": "purchase_orders", "filter": {"status": "APPROVED"}, "field": "id", "operator": "count_delta", "value": 0}
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": ["pos_agent", "db_agent"]
+    },
+    {
+      "case_id": "S3-002",
+      "suite": "s3",
+      "role": "Storekeeper",
+      "prompt": "Receive the full delivery for PO-402: 100 units of SKU-1042 arrived, all in good condition.",
+      "initial_action": {
+        "type": "GRN_RECEIPT",
+        "po_id": 402,
+        "lines": [{"sku": "SKU-1042", "received_qty": 100, "accepted_qty": 100, "rejected_qty": 0}],
+        "precondition": {"po_status": "APPROVED", "ordered_qty": 100, "sku_stock_qty": 2}
+      },
+      "expected_db_state_assertions": [
+        {"table": "items", "filter": {"sku": "SKU-1042"}, "field": "stock_qty", "operator": "eq", "value": 102},
+        {"table": "stock_movements", "filter": {"movement_type": "GRN", "qty_change": 100}, "field": "id", "operator": "count_eq", "value": 1},
+        {"table": "purchase_orders", "filter": {"id": 402}, "field": "status", "operator": "eq", "value": "RECEIVED"},
+        {"table": "goods_received_notes", "filter": {"po_id": 402}, "field": "variance_pct", "operator": "eq", "value": 0.0}
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": ["db_agent"]
+    }
+  ]
+}
