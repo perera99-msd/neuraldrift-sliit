@@ -1,6 +1,40 @@
-﻿.env
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Local Development Reference Plans (do not push)
+*Complete Project Plan*.pdf
+*Master Development Plan*.pdf
+
+# Databases & Runtime Logs
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+logs/
+
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
 venv/
 .venv/
+
+# Node / Frontend build caches (keep project/web/out/ static export tracked)
+node_modules/
+.next/
+
+# OS & Editors
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
