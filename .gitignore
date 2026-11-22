@@ -7,6 +7,9 @@
 *Complete Project Plan*.pdf
 *Master Development Plan*.pdf
 
+# Local-only private tracking (never push)
+LOCAL_DEV_TRACKER.md
+
 # Databases & Runtime Logs
 *.db
 *.db-journal
