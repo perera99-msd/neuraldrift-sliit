@@ -261,11 +261,11 @@ class GRNLineCreate(BaseModel):
 
     item_id: int
     received_qty: int = Field(ge=0)
-    accepted_qty: int = Field(ge=0)
+    accepted_qty: Optional[int] = Field(default=None, ge=0)
     rejected_qty: int = Field(default=0, ge=0)
 
 
-class GRNLineResponse(GRNLineCreate):
+class GRNLineResponse(BaseModel):
     """Persisted GRN line item."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -273,6 +273,10 @@ class GRNLineResponse(GRNLineCreate):
     id: int
     tenant_id: str
     grn_id: int
+    item_id: int
+    received_qty: int
+    accepted_qty: int
+    rejected_qty: int
 
 
 class GRNCreate(BaseModel):
@@ -280,7 +284,7 @@ class GRNCreate(BaseModel):
 
     tenant_id: str = "tenant_demo"
     po_id: int
-    received_by: int
+    received_by: Optional[int] = None
     notes: Optional[str] = None
     lines: List[GRNLineCreate] = Field(min_length=1)
 
@@ -434,3 +438,60 @@ class ApprovalResponse(BaseModel):
     reviewer_id: Optional[int] = None
     decision_note: Optional[str] = None
     created_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Day 2 Router Helpers & RBAC-Scoped Responses
+# ---------------------------------------------------------------------------
+
+
+class LowStockAlert(BaseModel):
+    """Event emitted when a POS sale drops an item to or below its reorder point."""
+
+    event: str = "low_stock"
+    item_id: int
+    sku: str
+    name: str
+    stock_qty: int
+    reorder_point: int
+    safety_stock: int
+
+
+class POSSaleResponse(SaleResponse):
+    """POS checkout response including any triggered low-stock alerts (Workflow W1)."""
+
+    low_stock_alerts: List[LowStockAlert] = Field(default_factory=list)
+
+
+class POLineStorekeeperResponse(BaseModel):
+    """RBAC-filtered PO line omitting `unit_price` for Storekeepers."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    po_id: int
+    item_id: int
+    ordered_qty: int
+
+
+class PurchaseOrderStorekeeperResponse(BaseModel):
+    """RBAC-filtered PO response omitting supplier pricing for Storekeepers."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    supplier_id: int
+    status: PurchaseOrderStatus
+    created_at: datetime
+    lines: List[POLineStorekeeperResponse] = Field(default_factory=list)
+
+
+class StockAdjustmentCreate(BaseModel):
+    """Request payload for Manager/Admin stock adjustments."""
+
+    sku: Optional[str] = None
+    item_id: Optional[int] = None
+    qty_change: int
+    reason_code: str = Field(min_length=1, max_length=120)

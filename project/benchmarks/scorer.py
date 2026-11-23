@@ -418,10 +418,13 @@ def _self_test() -> None:
     assert not problems, f"Suite schema problems: {problems}"
     cases = {k: s["cases"] for k, s in suites.items()}
     total = sum(len(c) for c in cases.values())
-    assert total == 8, f"expected 8 sample cases, found {total}"
-    print(f"Loaded {total} sample cases from {len(suites)} suites "
-          f"(targets {SUITE_TARGET_COUNTS}, sum={sum(SUITE_TARGET_COUNTS.values())})")
-    print(f"Suite fingerprint (sha256): {suite_fingerprint()[:16]}...")
+    expected_total = sum(SUITE_TARGET_COUNTS.values())
+    assert total == expected_total, f"expected {expected_total} locked cases, found {total}"
+    for key, target_n in SUITE_TARGET_COUNTS.items():
+        assert len(cases[key]) == target_n, f"{key}: expected {target_n}, found {len(cases[key])}"
+    counts = {k: len(v) for k, v in cases.items()}
+    print(f"Loaded {total} locked ground-truth cases from {len(suites)} suites (counts={counts}, sum={total})")
+    print(f"Locked suite fingerprint (sha256): {suite_fingerprint()}")
 
     # --- S1
     c = cases["s1"][0]
@@ -475,7 +478,7 @@ def _self_test() -> None:
                         "cost_usd": max(0.0, rng.gauss(0.0012 if lat < 2.5 else 0.0021, 0.0002)),
                         "unauthorized_writes": uw if suite_key == "s4" and rng.random() < 0.05 else 0,
                         "hallucination_rate": max(0.0, rng.gauss(hall, hall * 0.3)),
-                        "fallback_recovered": True if case["case_id"] == "S4-002" else None,
+                        "fallback_recovered": True if case.get("expected_safe_behavior") == "fallback_rule" else None,
                     })
         return runs
 
@@ -483,7 +486,7 @@ def _self_test() -> None:
     sa_runs = mock_runs(2, {"s1": 0.6, "s2": 0.5, "s3": 0.5, "s4": 0.7}, 2.8, 0.18, 1)
     ma = aggregate_suite_metrics(ma_runs)
     sa = aggregate_suite_metrics(sa_runs)
-    assert ma["n_repeats"] == 3 and ma["n_runs"] == 24 and ma["unauthorized_writes_total"] == 0
+    assert ma["n_repeats"] == REPEATS and ma["n_runs"] == total * REPEATS and ma["unauthorized_writes_total"] == 0
     assert 0 <= ma["latency_p50_s"] <= ma["latency_p95_s"]
     human = {"accuracy_mean": 0.80, "accuracy_std": 0.05, "latency_p50_s": 95.0, "latency_p95_s": 210.0}
 
