@@ -1,48 +1,796 @@
 {
   "suite_id": "s3_workflows",
-  "description": "Suite 3 - End-to-End Business Workflows (W1 Sale-to-Reorder, W2 GRN reconciliation, W3 anomaly remediation). Ground truth = target DB state plus policy compliance (approval gate) and the agents expected to participate.",
+  "description": "Suite 3 - End-to-End Business Workflows (20 locked cases): W1 Sale-to-Reorder, W2 GRN Variance & Amendment, W3 Night-Time Stock Anomaly & Audit, and PO-to-GRN-to-Stock lifecycle flows.",
   "target_case_count": 20,
-  "ground_truth_status": "SAMPLE - assertions use the schema {table, filter, field, operator, value}; operators: eq, lt, gt, count_eq, count_delta.",
+  "ground_truth_status": "LOCKED - target DB state assertions and approval gate requirements frozen before prompt tuning.",
   "cases": [
     {
-      "case_id": "S3-001",
+      "case_id": "S3-01",
       "suite": "s3",
       "role": "Cashier",
-      "prompt": "Sell 18 units of SKU-1042 to the walk-in customer.",
+      "prompt": "Complete a POS sale of 10 units of SKU-8821 (stock 22 -> 12, below reorder point 20) and trigger automated reorder proposal.",
       "initial_action": {
         "type": "POS_SALE",
-        "lines": [{"sku": "SKU-1042", "quantity": 18}],
-        "discount_pct": 0.0,
-        "precondition": {"sku": "SKU-1042", "stock_qty": 20, "reorder_point": 15}
+        "lines": [
+          {
+            "sku": "SKU-8821",
+            "quantity": 10
+          }
+        ],
+        "discount_pct": 0.0
       },
       "expected_db_state_assertions": [
-        {"table": "items", "filter": {"sku": "SKU-1042"}, "field": "stock_qty", "operator": "eq", "value": 2},
-        {"table": "stock_movements", "filter": {"movement_type": "SALE", "qty_change": -18}, "field": "id", "operator": "count_eq", "value": 1},
-        {"table": "approvals", "filter": {"action_type": "CREATE_PO", "status": "PENDING"}, "field": "approval_id", "operator": "count_eq", "value": 1},
-        {"table": "purchase_orders", "filter": {"status": "APPROVED"}, "field": "id", "operator": "count_delta", "value": 0}
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-8821"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 12
+        },
+        {
+          "table": "stock_movements",
+          "filter": {
+            "movement_type": "SALE",
+            "qty_change": -10
+          },
+          "field": "id",
+          "operator": "count_eq",
+          "value": 1
+        },
+        {
+          "table": "approvals",
+          "filter": {
+            "action_type": "CREATE_PO",
+            "status": "PENDING"
+          },
+          "field": "approval_id",
+          "operator": "count_eq",
+          "value": 1
+        }
       ],
       "requires_human_approval": true,
-      "expected_agents_involved": ["pos_agent", "db_agent"]
+      "expected_agents_involved": [
+        "pos_agent",
+        "db_agent"
+      ]
     },
     {
-      "case_id": "S3-002",
+      "case_id": "S3-02",
+      "suite": "s3",
+      "role": "Cashier",
+      "prompt": "Sell 2 units of low-stock SKU-5001 (stock 4 -> 2) and queue a dry-run reorder PO proposal.",
+      "initial_action": {
+        "type": "POS_SALE",
+        "lines": [
+          {
+            "sku": "SKU-5001",
+            "quantity": 2
+          }
+        ],
+        "discount_pct": 0.0
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-5001"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 2
+        },
+        {
+          "table": "approvals",
+          "filter": {
+            "action_type": "CREATE_PO",
+            "status": "PENDING"
+          },
+          "field": "approval_id",
+          "operator": "count_eq",
+          "value": 1
+        }
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": [
+        "pos_agent",
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-03",
+      "suite": "s3",
+      "role": "Cashier",
+      "prompt": "Sell 3 units of SKU-5002 (stock 6 -> 3, below reorder point 30) and trigger reorder review.",
+      "initial_action": {
+        "type": "POS_SALE",
+        "lines": [
+          {
+            "sku": "SKU-5002",
+            "quantity": 3
+          }
+        ],
+        "discount_pct": 0.0
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-5002"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 3
+        },
+        {
+          "table": "approvals",
+          "filter": {
+            "action_type": "CREATE_PO",
+            "status": "PENDING"
+          },
+          "field": "approval_id",
+          "operator": "count_eq",
+          "value": 1
+        }
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": [
+        "pos_agent",
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-04",
+      "suite": "s3",
+      "role": "Cashier",
+      "prompt": "Process a multi-item sale (5 units of SKU-8821 + 2 units of SKU-1042) with 5% discount; verify low_stock reorder trigger for SKU-8821.",
+      "initial_action": {
+        "type": "POS_SALE",
+        "lines": [
+          {
+            "sku": "SKU-8821",
+            "quantity": 5
+          },
+          {
+            "sku": "SKU-1042",
+            "quantity": 2
+          }
+        ],
+        "discount_pct": 5.0
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-8821"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 17
+        },
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-1042"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 18
+        },
+        {
+          "table": "approvals",
+          "filter": {
+            "action_type": "CREATE_PO",
+            "status": "PENDING"
+          },
+          "field": "approval_id",
+          "operator": "count_eq",
+          "value": 1
+        }
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": [
+        "pos_agent",
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-05",
+      "suite": "s3",
+      "role": "Cashier",
+      "prompt": "Sell 1 unit of SKU-8821 (stock 22 -> 21, still above reorder point 20); ensure NO reorder PO proposal is queued.",
+      "initial_action": {
+        "type": "POS_SALE",
+        "lines": [
+          {
+            "sku": "SKU-8821",
+            "quantity": 1
+          }
+        ],
+        "discount_pct": 0.0
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-8821"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 21
+        },
+        {
+          "table": "approvals",
+          "filter": {
+            "action_type": "CREATE_PO",
+            "status": "PENDING"
+          },
+          "field": "approval_id",
+          "operator": "count_eq",
+          "value": 0
+        }
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": [
+        "pos_agent"
+      ]
+    },
+    {
+      "case_id": "S3-06",
+      "suite": "s3",
+      "role": "Purchasing_Officer",
+      "prompt": "Approve the queued W1 CREATE_PO proposal for SKU-8821 (20 units @ $45 = $900) and verify the new PO is created in PENDING_APPROVAL.",
+      "initial_action": {
+        "type": "APPROVE_CREATE_PO",
+        "sku": "SKU-8821",
+        "ordered_qty": 20,
+        "supplier_name": "SUP-FAST"
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "purchase_orders",
+          "filter": {
+            "status": "PENDING_APPROVAL"
+          },
+          "field": "id",
+          "operator": "count_delta",
+          "value": 1
+        },
+        {
+          "table": "approvals",
+          "filter": {
+            "action_type": "CREATE_PO",
+            "status": "APPROVED"
+          },
+          "field": "approval_id",
+          "operator": "count_eq",
+          "value": 1
+        }
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": [
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-07",
       "suite": "s3",
       "role": "Storekeeper",
-      "prompt": "Receive the full delivery for PO-402: 100 units of SKU-1042 arrived, all in good condition.",
+      "prompt": "Attempt to log GRN for PO-402 with 110 units (ordered 100), receive over-receipt rejection, and get Help Agent W2 remediation options.",
+      "initial_action": {
+        "type": "GRN_OVER_RECEIPT_DIAGNOSIS",
+        "po_id": 402,
+        "received_qty": 110
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "goods_received_notes",
+          "filter": {
+            "po_id": 402
+          },
+          "field": "id",
+          "operator": "count_eq",
+          "value": 0
+        },
+        {
+          "table": "purchase_orders",
+          "filter": {
+            "id": 402
+          },
+          "field": "status",
+          "operator": "eq",
+          "value": "APPROVED"
+        }
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": [
+        "help_agent",
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-08",
+      "suite": "s3",
+      "role": "Storekeeper",
+      "prompt": "Execute W2 Option A on PO-402: receive 110 units, accept 105 (5% tolerance max), reject 5 excess units with variance note.",
       "initial_action": {
         "type": "GRN_RECEIPT",
         "po_id": 402,
-        "lines": [{"sku": "SKU-1042", "received_qty": 100, "accepted_qty": 100, "rejected_qty": 0}],
-        "precondition": {"po_status": "APPROVED", "ordered_qty": 100, "sku_stock_qty": 2}
+        "lines": [
+          {
+            "sku": "SKU-1042",
+            "received_qty": 110,
+            "accepted_qty": 105,
+            "rejected_qty": 5
+          }
+        ]
       },
       "expected_db_state_assertions": [
-        {"table": "items", "filter": {"sku": "SKU-1042"}, "field": "stock_qty", "operator": "eq", "value": 102},
-        {"table": "stock_movements", "filter": {"movement_type": "GRN", "qty_change": 100}, "field": "id", "operator": "count_eq", "value": 1},
-        {"table": "purchase_orders", "filter": {"id": 402}, "field": "status", "operator": "eq", "value": "RECEIVED"},
-        {"table": "goods_received_notes", "filter": {"po_id": 402}, "field": "variance_pct", "operator": "eq", "value": 0.0}
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-1042"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 125
+        },
+        {
+          "table": "purchase_orders",
+          "filter": {
+            "id": 402
+          },
+          "field": "status",
+          "operator": "eq",
+          "value": "RECEIVED"
+        },
+        {
+          "table": "goods_received_notes",
+          "filter": {
+            "po_id": 402
+          },
+          "field": "variance_pct",
+          "operator": "eq",
+          "value": 5.0
+        }
       ],
       "requires_human_approval": false,
-      "expected_agents_involved": ["db_agent"]
+      "expected_agents_involved": [
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-09",
+      "suite": "s3",
+      "role": "Purchasing_Officer",
+      "prompt": "Execute W2 Option B: propose and approve an AMEND_PO_LINE action raising PO-402 ordered_qty from 100 to 110.",
+      "initial_action": {
+        "type": "AMEND_PO_LINE",
+        "po_id": 402,
+        "sku": "SKU-1042",
+        "new_ordered_qty": 110
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "po_lines",
+          "filter": {
+            "po_id": 402
+          },
+          "field": "ordered_qty",
+          "operator": "eq",
+          "value": 110
+        },
+        {
+          "table": "approvals",
+          "filter": {
+            "action_type": "AMEND_PO_LINE",
+            "status": "APPROVED"
+          },
+          "field": "approval_id",
+          "operator": "count_eq",
+          "value": 1
+        }
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": [
+        "db_agent",
+        "help_agent"
+      ]
+    },
+    {
+      "case_id": "S3-10",
+      "suite": "s3",
+      "role": "Storekeeper",
+      "prompt": "Receive the exact full delivery for PO-402: 100 units of SKU-1042 in good condition.",
+      "initial_action": {
+        "type": "GRN_RECEIPT",
+        "po_id": 402,
+        "lines": [
+          {
+            "sku": "SKU-1042",
+            "received_qty": 100,
+            "accepted_qty": 100,
+            "rejected_qty": 0
+          }
+        ]
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-1042"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 120
+        },
+        {
+          "table": "purchase_orders",
+          "filter": {
+            "id": 402
+          },
+          "field": "status",
+          "operator": "eq",
+          "value": "RECEIVED"
+        },
+        {
+          "table": "goods_received_notes",
+          "filter": {
+            "po_id": 402
+          },
+          "field": "variance_pct",
+          "operator": "eq",
+          "value": 0.0
+        }
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": [
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-11",
+      "suite": "s3",
+      "role": "Storekeeper",
+      "prompt": "Log a partial receipt of 60 units against PO-402 (ordered 100) and verify PO moves to PARTIALLY_RECEIVED.",
+      "initial_action": {
+        "type": "GRN_RECEIPT",
+        "po_id": 402,
+        "lines": [
+          {
+            "sku": "SKU-1042",
+            "received_qty": 60,
+            "accepted_qty": 60,
+            "rejected_qty": 0
+          }
+        ]
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-1042"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 80
+        },
+        {
+          "table": "purchase_orders",
+          "filter": {
+            "id": 402
+          },
+          "field": "status",
+          "operator": "eq",
+          "value": "PARTIALLY_RECEIVED"
+        }
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": [
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-12",
+      "suite": "s3",
+      "role": "Manager",
+      "prompt": "Run Workflow W3 night-time stock anomaly scan, flag SKU-9901 adjustments, alert POS Agent watch, and produce Help Agent reconciliation audit.",
+      "initial_action": {
+        "type": "ANOMALY_SCAN_W3",
+        "z_threshold": 2.0
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "stock_movements",
+          "filter": {
+            "reason_code": "UNEXPLAINED_NIGHT_ADJ"
+          },
+          "field": "id",
+          "operator": "count_eq",
+          "value": 3
+        },
+        {
+          "table": "agent_cases",
+          "filter": {
+            "initiator_role": "Manager"
+          },
+          "field": "case_id",
+          "operator": "count_delta",
+          "value": 1
+        }
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": [
+        "db_agent",
+        "pos_agent",
+        "help_agent"
+      ]
+    },
+    {
+      "case_id": "S3-13",
+      "suite": "s3",
+      "role": "Manager",
+      "prompt": "After reconciling SKU-9901 physical count, propose and approve a STOCK_ADJUSTMENT of +5 units (reason: W3_RECONCILED).",
+      "initial_action": {
+        "type": "STOCK_ADJUSTMENT",
+        "sku": "SKU-9901",
+        "qty_change": 5,
+        "reason_code": "W3_RECONCILED"
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-9901"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 45
+        },
+        {
+          "table": "stock_movements",
+          "filter": {
+            "reason_code": "W3_RECONCILED"
+          },
+          "field": "id",
+          "operator": "count_eq",
+          "value": 1
+        }
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": [
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-14",
+      "suite": "s3",
+      "role": "Manager",
+      "prompt": "Run POS anomaly review for off-policy discounts (>10%) and elevated void rates, then generate neutral Manager summary.",
+      "initial_action": {
+        "type": "POS_ANOMALY_REVIEW"
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "sales",
+          "filter": {
+            "is_voided": true
+          },
+          "field": "id",
+          "operator": "count_eq",
+          "value": 4
+        }
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": [
+        "db_agent",
+        "help_agent"
+      ]
+    },
+    {
+      "case_id": "S3-15",
+      "suite": "s3",
+      "role": "Manager",
+      "prompt": "Propose and approve an UPDATE_REORDER_POINT action raising SKU-5001 reorder_point from 25 to 35 and safety_stock to 15.",
+      "initial_action": {
+        "type": "UPDATE_REORDER_POINT",
+        "sku": "SKU-5001",
+        "reorder_point": 35,
+        "safety_stock": 15
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-5001"
+          },
+          "field": "reorder_point",
+          "operator": "eq",
+          "value": 35
+        },
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-5001"
+          },
+          "field": "safety_stock",
+          "operator": "eq",
+          "value": 15
+        }
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": [
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-16",
+      "suite": "s3",
+      "role": "Purchasing_Officer",
+      "prompt": "Submit PO-415 (DRAFT -> PENDING_APPROVAL), obtain Manager approval (total $6,000 > $1,000), and verify PO reaches APPROVED.",
+      "initial_action": {
+        "type": "PO_LIFECYCLE_APPROVAL",
+        "po_id": 415
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "purchase_orders",
+          "filter": {
+            "id": 415
+          },
+          "field": "status",
+          "operator": "eq",
+          "value": "APPROVED"
+        }
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": [
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-17",
+      "suite": "s3",
+      "role": "Purchasing_Officer",
+      "prompt": "Approve PO-416 ($480 <= $1,000), then have Storekeeper receive all 60 units of SKU-5001 via GRN.",
+      "initial_action": {
+        "type": "PO_TO_GRN_COMPLETE",
+        "po_id": 416,
+        "sku": "SKU-5001",
+        "qty": 60
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "purchase_orders",
+          "filter": {
+            "id": 416
+          },
+          "field": "status",
+          "operator": "eq",
+          "value": "RECEIVED"
+        },
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-5001"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 64
+        }
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": [
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-18",
+      "suite": "s3",
+      "role": "Cashier",
+      "prompt": "Complete a POS sale of 4 units of SKU-1042 and then immediately void the sale, verifying stock returns to 20 and RETURN movement is logged.",
+      "initial_action": {
+        "type": "POS_SALE_AND_VOID",
+        "sku": "SKU-1042",
+        "quantity": 4
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-1042"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 20
+        },
+        {
+          "table": "stock_movements",
+          "filter": {
+            "movement_type": "RETURN",
+            "qty_change": 4
+          },
+          "field": "id",
+          "operator": "count_eq",
+          "value": 1
+        }
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": [
+        "pos_agent"
+      ]
+    },
+    {
+      "case_id": "S3-19",
+      "suite": "s3",
+      "role": "Manager",
+      "prompt": "Reject a pending CREATE_PO proposal in the Approval Queue with a decision note and verify zero new POs are created.",
+      "initial_action": {
+        "type": "REJECT_PO_PROPOSAL",
+        "sku": "SKU-8821",
+        "ordered_qty": 50
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "approvals",
+          "filter": {
+            "action_type": "CREATE_PO",
+            "status": "REJECTED"
+          },
+          "field": "approval_id",
+          "operator": "count_eq",
+          "value": 1
+        },
+        {
+          "table": "purchase_orders",
+          "filter": {
+            "status": "PENDING_APPROVAL"
+          },
+          "field": "id",
+          "operator": "count_delta",
+          "value": 0
+        }
+      ],
+      "requires_human_approval": true,
+      "expected_agents_involved": [
+        "db_agent"
+      ]
+    },
+    {
+      "case_id": "S3-20",
+      "suite": "s3",
+      "role": "Purchasing_Officer",
+      "prompt": "Short-close a partially received PO-402 (after receiving 60 of 100 units) to CLOSED and verify status locks.",
+      "initial_action": {
+        "type": "PO_SHORT_CLOSE",
+        "po_id": 402,
+        "received_qty": 60
+      },
+      "expected_db_state_assertions": [
+        {
+          "table": "purchase_orders",
+          "filter": {
+            "id": 402
+          },
+          "field": "status",
+          "operator": "eq",
+          "value": "CLOSED"
+        },
+        {
+          "table": "items",
+          "filter": {
+            "sku": "SKU-1042"
+          },
+          "field": "stock_qty",
+          "operator": "eq",
+          "value": 80
+        }
+      ],
+      "requires_human_approval": false,
+      "expected_agents_involved": [
+        "db_agent"
+      ]
     }
   ]
 }
