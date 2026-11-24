@@ -3,7 +3,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   Barcode,
+  Bot,
   CheckCircle2,
   CloudOff,
   Minus,
@@ -15,7 +17,7 @@ import {
 } from "lucide-react";
 import { CartLine, ERPItem, OfflineSaleEntry, Role } from "@/types/erp";
 import { canRoleViewCost } from "@/lib/demoData";
-import { postPosSale } from "@/lib/api";
+import { postPosSale, sendAgentChat } from "@/lib/api";
 
 const OFFLINE_QUEUE_KEY = "zentio_offline_pos_queue_v1";
 const DISCOUNT_POLICY_MAX_PCT = 10.0;
@@ -27,6 +29,8 @@ interface PosScreenProps {
   items: ERPItem[];
   onItemsUpdated: (updated: ERPItem[]) => void;
   onLowStockTriggered: (sku: string, stockQty: number, reorderPoint: number) => void;
+  onWorkflowCompleted?: () => Promise<void> | void;
+  onOpenApprovals?: () => void;
 }
 
 export function PosScreen({
@@ -36,16 +40,20 @@ export function PosScreen({
   items,
   onItemsUpdated,
   onLowStockTriggered,
+  onWorkflowCompleted,
+  onOpenApprovals,
 }: PosScreenProps) {
   const [scanInput, setScanInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discountPct, setDiscountPct] = useState<number>(0);
   const [offlineQueueMode, setOfflineQueueMode] = useState<boolean>(false);
+  const [agentAssistedCheckout, setAgentAssistedCheckout] = useState<boolean>(true);
   const [offlineQueue, setOfflineQueue] = useState<OfflineSaleEntry[]>([]);
   const [statusBanner, setStatusBanner] = useState<{
     tone: "success" | "warning" | "error";
     text: string;
+    approvalId?: string | null;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -171,7 +179,6 @@ export function PosScreen({
       };
       persistQueue([entry, ...offlineQueue]);
 
-      // Reflect local stock deduction & W1 low-stock trigger preview
       const updatedItems = items.map((it) => {
         const line = cart.find((c) => c.item.id === it.id);
         if (!line) return it;
@@ -192,6 +199,60 @@ export function PosScreen({
     }
 
     setSubmitting(true);
+
+    // Agent-assisted checkout triggers W1 POS -> low_stock -> DB Agent -> Approval Queue
+    if (agentAssistedCheckout) {
+      const summaryText = cart.map((l) => `${l.quantity} units of ${l.item.sku}`).join(", ");
+      const chatRes = await sendAgentChat(token, {
+        message: `Sell ${summaryText}${discountPct > 0 ? ` with ${discountPct}% discount` : ""}`,
+        role: activeRole,
+        target: "pos_agent",
+        sale_request: {
+          discount_pct: discountPct,
+          lines: cart.map((l) => ({
+            item_id: l.item.id,
+            sku: l.item.sku,
+            quantity: l.quantity,
+          })),
+        },
+      });
+      setSubmitting(false);
+
+      if (!chatRes.live || !chatRes.raw) {
+        setStatusBanner({
+          tone: "error",
+          text: "Live agent checkout unavailable; try disabling Agent W1 mode or check FastAPI.",
+        });
+        return;
+      }
+
+      if (chatRes.raw.blocked || chatRes.raw.status === "FAILED") {
+        setStatusBanner({
+          tone: "error",
+          text: chatRes.raw.reply || "POS sale blocked by policy.",
+        });
+        return;
+      }
+
+      setCart([]);
+      setDiscountPct(0);
+      if (onWorkflowCompleted) await onWorkflowCompleted();
+
+      if (chatRes.raw.requires_approval && chatRes.raw.pending_approval_id) {
+        setStatusBanner({
+          tone: "warning",
+          text: `Sale posted & W1 low-stock triggered! Reorder PO proposal queued (${chatRes.raw.pending_approval_id}) — awaiting human approval.`,
+          approvalId: chatRes.raw.pending_approval_id,
+        });
+      } else {
+        setStatusBanner({
+          tone: "success",
+          text: chatRes.raw.reply || `POS Sale posted successfully ($${totalAmount.toFixed(2)}).`,
+        });
+      }
+      return;
+    }
+
     const resp = await postPosSale(token, {
       discount_pct: discountPct,
       lines: cart.map((l) => ({ item_id: l.item.id, quantity: l.quantity })),
@@ -218,6 +279,7 @@ export function PosScreen({
     onItemsUpdated(updatedItems);
     setCart([]);
     setDiscountPct(0);
+    if (onWorkflowCompleted) await onWorkflowCompleted();
     setStatusBanner({
       tone: "success",
       text: `POS Sale #${resp.data?.id ?? ""} posted successfully ($${totalAmount.toFixed(2)}).`,
@@ -229,7 +291,7 @@ export function PosScreen({
     if (!isOnline || !token) {
       setStatusBanner({
         tone: "warning",
-        text: "FastAPI backend is offline. Start `python project/main.py --serve` to sync queued POS sales.",
+        text: "FastAPI backend is offline. Start `python project/main.py --seed --serve` to sync queued POS sales.",
       });
       return;
     }
@@ -246,9 +308,12 @@ export function PosScreen({
     }
     setSubmitting(false);
     persistQueue(remaining);
+    if (synced > 0 && onWorkflowCompleted) {
+      await onWorkflowCompleted();
+    }
     setStatusBanner({
       tone: remaining.length === 0 ? "success" : "warning",
-      text: `Synced ${synced} queued POS sale(s); ${remaining.length} remaining.`,
+      text: `Synced ${synced} queued POS sale(s) to Live FastAPI; ${remaining.length} remaining.`,
     });
   };
 
@@ -256,7 +321,7 @@ export function PosScreen({
     <div className="space-y-5">
       {statusBanner && (
         <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-medium ${
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
             statusBanner.tone === "success"
               ? "border-emerald-200 bg-emerald-50 text-emerald-800"
               : statusBanner.tone === "warning"
@@ -265,13 +330,24 @@ export function PosScreen({
           }`}
         >
           <span>{statusBanner.text}</span>
-          <button
-            type="button"
-            onClick={() => setStatusBanner(null)}
-            className="ml-4 text-xs underline opacity-75 hover:opacity-100"
-          >
-            Dismiss
-          </button>
+          <div className="flex items-center gap-3">
+            {statusBanner.approvalId && onOpenApprovals && (
+              <button
+                type="button"
+                onClick={onOpenApprovals}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-800"
+              >
+                Open Approval Queue <ArrowRight className="h-3 w-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setStatusBanner(null)}
+              className="text-xs underline opacity-75 hover:opacity-100"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -384,20 +460,31 @@ export function PosScreen({
         {/* Right: Shopping Basket + Offline Queue */}
         <div className="space-y-4 lg:col-span-5">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
                 <ShoppingBag className="h-4 w-4 text-indigo-600" />
                 Live POS Basket
               </h2>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={offlineQueueMode}
-                  onChange={(e) => setOfflineQueueMode(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                Queue Offline
-              </label>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-indigo-700">
+                  <input
+                    type="checkbox"
+                    checked={agentAssistedCheckout}
+                    onChange={(e) => setAgentAssistedCheckout(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <Bot className="h-3.5 w-3.5" /> Agent W1
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={offlineQueueMode}
+                    onChange={(e) => setOfflineQueueMode(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  Queue Offline
+                </label>
+              </div>
             </div>
 
             {cart.length === 0 ? (
@@ -494,6 +581,8 @@ export function PosScreen({
                   ? "Queue POS Sale Offline"
                   : submitting
                   ? "Posting Sale..."
+                  : agentAssistedCheckout
+                  ? "Checkout via POS Agent (W1)"
                   : "Checkout / Post Sale"}
               </button>
             </div>
