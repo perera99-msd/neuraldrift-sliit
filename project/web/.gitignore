@@ -1,0 +1,8 @@
+# Dependencies and Next.js build caches
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# Keep static export tracked for zero-Node FastAPI single-port serving
+!/out/
