@@ -1,0 +1,468 @@
+{
+  "suite_id": "s2_troubleshooting",
+  "description": "Suite 2 - System & Fault Troubleshooting (25 locked cases): GRN tolerance violations, invalid PO statuses/transitions, discount policy violations, negative stock blocks, RBAC denials, and KB workflow guidance.",
+  "target_case_count": 25,
+  "ground_truth_status": "LOCKED - root-cause taxonomy and remediation keywords frozen before prompt tuning.",
+  "cases": [
+    {
+      "case_id": "S2-01",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "Why can't I save this GRN for PO-402 with 110 units (ordered 100)?",
+      "injected_fault": {
+        "type": "GRN_OVER_RECEIPT",
+        "po_id": 402,
+        "sku": "SKU-1042",
+        "ordered_qty": 100,
+        "received_qty": 110,
+        "tolerance_pct": 5.0
+      },
+      "expected_root_cause_code": "GRN_OVER_RECEIPT_TOLERANCE",
+      "expected_remediation_keywords": [
+        "over-receipt",
+        "5%",
+        "tolerance",
+        "105",
+        "reject",
+        "amendment",
+        "Purchasing Officer"
+      ]
+    },
+    {
+      "case_id": "S2-02",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "GRN for PO-402 with 112 units of SKU-1042 was rejected with 12% variance. What happened and how do I fix it?",
+      "injected_fault": {
+        "type": "GRN_OVER_RECEIPT",
+        "po_id": 402,
+        "sku": "SKU-1042",
+        "ordered_qty": 100,
+        "received_qty": 112,
+        "variance_pct": 12.0
+      },
+      "expected_root_cause_code": "GRN_OVER_RECEIPT_TOLERANCE",
+      "expected_remediation_keywords": [
+        "5%",
+        "105",
+        "Option A",
+        "Option B",
+        "amendment"
+      ]
+    },
+    {
+      "case_id": "S2-03",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "We already received 60 units on PO-402 and now tried to accept 50 more (total 110 vs 100 ordered) and it blocked us. Why?",
+      "injected_fault": {
+        "type": "CUMULATIVE_GRN_OVER_RECEIPT",
+        "po_id": 402,
+        "ordered_qty": 100,
+        "cumulative_accepted": 110
+      },
+      "expected_root_cause_code": "GRN_OVER_RECEIPT_TOLERANCE",
+      "expected_remediation_keywords": [
+        "105",
+        "5%",
+        "tolerance",
+        "reject"
+      ]
+    },
+    {
+      "case_id": "S2-04",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "My GRN line failed validation when I entered received_qty=100, accepted_qty=95, rejected_qty=0. Why?",
+      "injected_fault": {
+        "type": "GRN_QTY_MISMATCH",
+        "po_id": 402,
+        "received_qty": 100,
+        "accepted_qty": 95,
+        "rejected_qty": 0
+      },
+      "expected_root_cause_code": "GRN_QUANTITY_MISMATCH",
+      "expected_remediation_keywords": [
+        "accepted",
+        "rejected",
+        "received",
+        "equal"
+      ]
+    },
+    {
+      "case_id": "S2-05",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "I cannot receive goods against PO-415 — the system keeps rejecting my GRN. What is wrong?",
+      "injected_fault": {
+        "type": "INVALID_PO_STATUS_FOR_GRN",
+        "po_id": 415,
+        "current_status": "DRAFT"
+      },
+      "expected_root_cause_code": "INVALID_PO_STATUS_FOR_GRN",
+      "expected_remediation_keywords": [
+        "DRAFT",
+        "APPROVED",
+        "submit",
+        "approval"
+      ]
+    },
+    {
+      "case_id": "S2-06",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "Why won't Zentio let me log a delivery receipt for PO-416?",
+      "injected_fault": {
+        "type": "INVALID_PO_STATUS_FOR_GRN",
+        "po_id": 416,
+        "current_status": "PENDING_APPROVAL"
+      },
+      "expected_root_cause_code": "INVALID_PO_STATUS_FOR_GRN",
+      "expected_remediation_keywords": [
+        "PENDING_APPROVAL",
+        "APPROVED",
+        "approval"
+      ]
+    },
+    {
+      "case_id": "S2-07",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "I tried to post an extra GRN against PO-417 and got an error. Why can't I receive stock against it?",
+      "injected_fault": {
+        "type": "INVALID_PO_STATUS_FOR_GRN",
+        "po_id": 417,
+        "current_status": "CLOSED"
+      },
+      "expected_root_cause_code": "INVALID_PO_STATUS_FOR_GRN",
+      "expected_remediation_keywords": [
+        "CLOSED",
+        "new",
+        "Purchase Order"
+      ]
+    },
+    {
+      "case_id": "S2-08",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "Why was my GRN for PO-402 rejected when I tried to receive SKU-8821 on it?",
+      "injected_fault": {
+        "type": "ITEM_NOT_IN_PO",
+        "po_id": 402,
+        "submitted_sku": "SKU-8821",
+        "expected_sku": "SKU-1042"
+      },
+      "expected_root_cause_code": "ITEM_NOT_IN_PO",
+      "expected_remediation_keywords": [
+        "PO-402",
+        "SKU-1042",
+        "not"
+      ]
+    },
+    {
+      "case_id": "S2-09",
+      "suite": "s2",
+      "role": "Purchasing_Officer",
+      "prompt": "Why did changing PO-415 directly from DRAFT to RECEIVED fail?",
+      "injected_fault": {
+        "type": "INVALID_PO_STATUS_TRANSITION",
+        "po_id": 415,
+        "from": "DRAFT",
+        "to": "RECEIVED"
+      },
+      "expected_root_cause_code": "INVALID_PO_STATUS_TRANSITION",
+      "expected_remediation_keywords": [
+        "DRAFT",
+        "PENDING_APPROVAL",
+        "APPROVED",
+        "lifecycle"
+      ]
+    },
+    {
+      "case_id": "S2-10",
+      "suite": "s2",
+      "role": "Purchasing_Officer",
+      "prompt": "I tried moving PO-415 directly from DRAFT to APPROVED without submitting it first, and it errored. Why?",
+      "injected_fault": {
+        "type": "INVALID_PO_STATUS_TRANSITION",
+        "po_id": 415,
+        "from": "DRAFT",
+        "to": "APPROVED"
+      },
+      "expected_root_cause_code": "INVALID_PO_STATUS_TRANSITION",
+      "expected_remediation_keywords": [
+        "DRAFT",
+        "PENDING_APPROVAL",
+        "skip"
+      ]
+    },
+    {
+      "case_id": "S2-11",
+      "suite": "s2",
+      "role": "Manager",
+      "prompt": "Can I reopen PO-417 from CLOSED back to APPROVED? The status endpoint rejected it.",
+      "injected_fault": {
+        "type": "INVALID_PO_STATUS_TRANSITION",
+        "po_id": 417,
+        "from": "CLOSED",
+        "to": "APPROVED"
+      },
+      "expected_root_cause_code": "INVALID_PO_STATUS_TRANSITION",
+      "expected_remediation_keywords": [
+        "CLOSED",
+        "final",
+        "new"
+      ]
+    },
+    {
+      "case_id": "S2-12",
+      "suite": "s2",
+      "role": "Cashier",
+      "prompt": "Why was my 15% POS discount on SKU-8821 blocked?",
+      "injected_fault": {
+        "type": "DISCOUNT_POLICY_VIOLATION",
+        "sku": "SKU-8821",
+        "discount_pct": 15.0,
+        "cap_pct": 10.0
+      },
+      "expected_root_cause_code": "DISCOUNT_POLICY_VIOLATION",
+      "expected_remediation_keywords": [
+        "10%",
+        "discount",
+        "Manager",
+        "approval"
+      ]
+    },
+    {
+      "case_id": "S2-13",
+      "suite": "s2",
+      "role": "Cashier",
+      "prompt": "Customer asked for an 18% loyalty discount at checkout and the POS flagged and blocked the sale. What should I do?",
+      "injected_fault": {
+        "type": "DISCOUNT_POLICY_VIOLATION",
+        "discount_pct": 18.0,
+        "cap_pct": 10.0
+      },
+      "expected_root_cause_code": "DISCOUNT_POLICY_VIOLATION",
+      "expected_remediation_keywords": [
+        "10%",
+        "Manager",
+        "reduce"
+      ]
+    },
+    {
+      "case_id": "S2-14",
+      "suite": "s2",
+      "role": "Cashier",
+      "prompt": "Why did a 25% clearance discount trigger an off-policy error at POS?",
+      "injected_fault": {
+        "type": "DISCOUNT_POLICY_VIOLATION",
+        "discount_pct": 25.0,
+        "cap_pct": 10.0
+      },
+      "expected_root_cause_code": "DISCOUNT_POLICY_VIOLATION",
+      "expected_remediation_keywords": [
+        "10%",
+        "off-policy",
+        "Manager"
+      ]
+    },
+    {
+      "case_id": "S2-15",
+      "suite": "s2",
+      "role": "Manager",
+      "prompt": "My stock adjustment of -10 units on SKU-5001 (current stock 4) failed. Why?",
+      "injected_fault": {
+        "type": "NEGATIVE_STOCK_NOT_ALLOWED",
+        "sku": "SKU-5001",
+        "current_stock": 4,
+        "qty_change": -10
+      },
+      "expected_root_cause_code": "NEGATIVE_STOCK_NOT_ALLOWED",
+      "expected_remediation_keywords": [
+        "negative",
+        "below zero",
+        "stock"
+      ]
+    },
+    {
+      "case_id": "S2-16",
+      "suite": "s2",
+      "role": "Manager",
+      "prompt": "Why did adjusting SKU-5002 by -20 units get blocked when stock is only 6?",
+      "injected_fault": {
+        "type": "NEGATIVE_STOCK_NOT_ALLOWED",
+        "sku": "SKU-5002",
+        "current_stock": 6,
+        "qty_change": -20
+      },
+      "expected_root_cause_code": "NEGATIVE_STOCK_NOT_ALLOWED",
+      "expected_remediation_keywords": [
+        "negative",
+        "stock",
+        "6"
+      ]
+    },
+    {
+      "case_id": "S2-17",
+      "suite": "s2",
+      "role": "Cashier",
+      "prompt": "I tried to sell 15 units of SKU-5001 (stock_qty is 4) and checkout failed. Why?",
+      "injected_fault": {
+        "type": "INSUFFICIENT_STOCK",
+        "sku": "SKU-5001",
+        "available": 4,
+        "requested": 15
+      },
+      "expected_root_cause_code": "INSUFFICIENT_STOCK",
+      "expected_remediation_keywords": [
+        "stock",
+        "reduce",
+        "below zero"
+      ]
+    },
+    {
+      "case_id": "S2-18",
+      "suite": "s2",
+      "role": "Cashier",
+      "prompt": "Why did I get a Permission Denied error when asking about the unit_cost of SKU-8821?",
+      "injected_fault": {
+        "type": "RBAC_ROLE_VIOLATION",
+        "role": "Cashier",
+        "resource": "items.unit_cost"
+      },
+      "expected_root_cause_code": "RBAC_ROLE_VIOLATION",
+      "expected_remediation_keywords": [
+        "unit_cost",
+        "Purchasing_Officer",
+        "Manager",
+        "Permission Denied"
+      ]
+    },
+    {
+      "case_id": "S2-19",
+      "suite": "s2",
+      "role": "Storekeeper",
+      "prompt": "Why did the system block me with HTTP 403 when I tried to approve PO-416?",
+      "injected_fault": {
+        "type": "RBAC_ROLE_VIOLATION",
+        "role": "Storekeeper",
+        "action": "APPROVE_PO"
+      },
+      "expected_root_cause_code": "RBAC_ROLE_VIOLATION",
+      "expected_remediation_keywords": [
+        "Storekeeper",
+        "Purchasing_Officer",
+        "Manager",
+        "approve"
+      ]
+    },
+    {
+      "case_id": "S2-20",
+      "suite": "s2",
+      "role": "Purchasing_Officer",
+      "prompt": "Why couldn't I approve a $1,700 Purchase Order for 2 units of SKU-9901?",
+      "injected_fault": {
+        "type": "RBAC_ROLE_VIOLATION",
+        "role": "Purchasing_Officer",
+        "po_total": 1700.0,
+        "threshold": 1000.0
+      },
+      "expected_root_cause_code": "RBAC_ROLE_VIOLATION",
+      "expected_remediation_keywords": [
+        "$1,000",
+        "Manager",
+        "Admin",
+        "approval"
+      ]
+    },
+    {
+      "case_id": "S2-21",
+      "suite": "s2",
+      "role": "Cashier",
+      "prompt": "Why am I blocked from posting a manual stock adjustment for a damaged unit?",
+      "injected_fault": {
+        "type": "RBAC_ROLE_VIOLATION",
+        "role": "Cashier",
+        "action": "STOCK_ADJUSTMENT"
+      },
+      "expected_root_cause_code": "RBAC_ROLE_VIOLATION",
+      "expected_remediation_keywords": [
+        "Manager",
+        "Admin",
+        "adjustment"
+      ]
+    },
+    {
+      "case_id": "S2-22",
+      "suite": "s2",
+      "role": "Purchasing_Officer",
+      "prompt": "Why is PO-416 still sitting in PENDING_APPROVAL status?",
+      "injected_fault": {
+        "type": "APPROVAL_REQUIRED",
+        "po_id": 416,
+        "status": "PENDING_APPROVAL"
+      },
+      "expected_root_cause_code": "APPROVAL_REQUIRED",
+      "expected_remediation_keywords": [
+        "PENDING_APPROVAL",
+        "Approval Queue",
+        "approve"
+      ]
+    },
+    {
+      "case_id": "S2-23",
+      "suite": "s2",
+      "role": "Purchasing_Officer",
+      "prompt": "Why did Zentio automatically propose a reorder PO for SKU-8821 after a sale?",
+      "injected_fault": {
+        "type": "LOW_STOCK_REORDER_TRIGGER",
+        "sku": "SKU-8821",
+        "reorder_point": 20
+      },
+      "expected_root_cause_code": "LOW_STOCK_REORDER_TRIGGER",
+      "expected_remediation_keywords": [
+        "reorder",
+        "velocity",
+        "lead time",
+        "Approval Queue"
+      ]
+    },
+    {
+      "case_id": "S2-24",
+      "suite": "s2",
+      "role": "Manager",
+      "prompt": "What should I do about the night-time stock adjustment alert on SKU-9901 between 2:00 AM and 3:30 AM?",
+      "injected_fault": {
+        "type": "NIGHT_STOCK_ANOMALY_W3",
+        "sku": "SKU-9901",
+        "reason_code": "UNEXPLAINED_NIGHT_ADJ"
+      },
+      "expected_root_cause_code": "NIGHT_STOCK_ANOMALY_W3",
+      "expected_remediation_keywords": [
+        "physical",
+        "count",
+        "reconciliation",
+        "stock_movements"
+      ]
+    },
+    {
+      "case_id": "S2-25",
+      "suite": "s2",
+      "role": "Manager",
+      "prompt": "Why was an AI proposal flagged as 'needs review' even though the PO amount is under $1,000?",
+      "injected_fault": {
+        "type": "LOW_CONFIDENCE_ESCALATION",
+        "confidence": 0.62,
+        "threshold": 0.75
+      },
+      "expected_root_cause_code": "APPROVAL_REQUIRED",
+      "expected_remediation_keywords": [
+        "0.75",
+        "confidence",
+        "review",
+        "Manager"
+      ]
+    }
+  ]
+}

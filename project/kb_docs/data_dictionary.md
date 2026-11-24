@@ -1,0 +1,214 @@
+# Zentio ERP — Data Dictionary and Access Control
+
+Zentio ERP stores its data in 12 database tables (SQLite by default, PostgreSQL supported). Every table carries a `tenant_id` column so data from different tenants is isolated. The default tenant is `tenant_demo`.
+
+## Tables Overview
+
+| # | Table | Purpose |
+|:--|:--|:--|
+| 1 | `employees` | User accounts and roles |
+| 2 | `suppliers` | Vendors we buy from |
+| 3 | `items` | Product catalog and stock levels |
+| 4 | `purchase_orders` | Purchase order headers |
+| 5 | `po_lines` | Items and quantities on a purchase order |
+| 6 | `goods_received_notes` | Delivery receipts against purchase orders |
+| 7 | `grn_lines` | Per-item quantities received on a GRN |
+| 8 | `stock_movements` | Audit trail of every stock change |
+| 9 | `sales` | Point-of-sale transactions |
+| 10 | `sale_lines` | Items on a sale |
+| 11 | `agent_cases` | AI agent case state (blackboard) |
+| 12 | `approvals` | Human approval queue |
+
+## Table: employees
+
+User accounts. Role decides what the user can see and do.
+
+- `id`: primary key.
+- `tenant_id`: tenant isolation key.
+- `username`: unique login name.
+- `role`: one of `Cashier`, `Storekeeper`, `Purchasing_Officer`, `Manager`, `Admin`.
+- `password_hash`: salted bcrypt hash. Never shown to any user or any AI agent.
+- `masked_contact`: contact detail with the sensitive part masked (for example `+94-77-***-1234`).
+
+Relationships: referenced by `goods_received_notes.received_by`, `stock_movements.actor_id`, `sales.cashier_id`, and `approvals.reviewer_id`.
+
+## Table: suppliers
+
+- `id`, `tenant_id`.
+- `name`: supplier name.
+- `avg_lead_time_days`: average days between ordering and delivery.
+- `reliability_score`: a number from 0.0 (unreliable) to 1.0 (fully reliable).
+
+Relationship: one supplier has many `purchase_orders`.
+
+## Table: items
+
+- `id`, `tenant_id`.
+- `sku`: unique stock keeping unit code, for example `SKU-8821`.
+- `name`, `category`.
+- `unit_cost`: what we pay the supplier. Restricted: hidden from Cashier and Storekeeper.
+- `sale_price`: what the customer pays.
+- `stock_qty`: units currently on hand. Never below zero.
+- `reorder_point`: when `stock_qty <= reorder_point`, a `low_stock` event is raised (workflow W1).
+- `safety_stock`: buffer quantity kept above expected demand.
+
+Relationships: referenced by `po_lines`, `grn_lines`, `stock_movements`, and `sale_lines`.
+
+## Table: purchase_orders
+
+- `id`, `tenant_id`.
+- `supplier_id`: foreign key to `suppliers.id`.
+- `status`: `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PARTIALLY_RECEIVED`, `RECEIVED`, or `CLOSED` (see the PO lifecycle in workflow_rules.md).
+- `created_at`: creation time.
+
+Relationships: one PO has many `po_lines` and many `goods_received_notes`.
+
+## Table: po_lines
+
+- `id`, `tenant_id`.
+- `po_id`: foreign key to `purchase_orders.id`.
+- `item_id`: foreign key to `items.id`.
+- `ordered_qty`: quantity ordered. The GRN tolerance of 5% is calculated from this number.
+- `unit_price`: agreed price per unit. Restricted to Purchasing_Officer, Manager, and Admin.
+
+## Table: goods_received_notes
+
+A GRN is the receipt of goods against a PO.
+
+- `id`, `tenant_id`.
+- `po_id`: foreign key to `purchase_orders.id`.
+- `received_by`: foreign key to `employees.id` (usually a Storekeeper).
+- `received_at`: delivery time.
+- `variance_pct`: `(accepted_qty − ordered_qty) / ordered_qty × 100`. Must not exceed 5.0.
+- `notes`: free-text variance note (for example "5 excess units rejected").
+
+## Table: grn_lines
+
+- `id`, `tenant_id`.
+- `grn_id`: foreign key to `goods_received_notes.id`.
+- `item_id`: foreign key to `items.id`.
+- `received_qty`: units physically received.
+- `accepted_qty`: units accepted into stock. Stock increases by this amount.
+- `rejected_qty`: units rejected. `accepted_qty + rejected_qty = received_qty`.
+
+## Table: stock_movements
+
+Append-only audit trail of stock changes.
+
+- `id`, `tenant_id`.
+- `item_id`: foreign key to `items.id`.
+- `movement_type`: `SALE`, `GRN`, `ADJUSTMENT`, or `RETURN`.
+- `qty_change`: signed integer (negative for sales and stock reductions).
+- `timestamp`: when it happened. Used by anomaly detection (for example night-time adjustments, workflow W3).
+- `actor_id`: foreign key to `employees.id`.
+- `reason_code`: why the movement happened (for example `PO_RECEIPT`, `POS_SALE`, `DAMAGE`).
+
+## Table: sales
+
+- `id`, `tenant_id`.
+- `cashier_id`: foreign key to `employees.id`.
+- `timestamp`.
+- `subtotal`: sum of line totals before discount.
+- `discount_pct`: discount applied. 10.0 or less is automatic, above 10.0 is off-policy.
+- `total_amount`: amount charged after discount.
+- `is_voided`: true when the sale was cancelled.
+
+## Table: sale_lines
+
+- `id`, `tenant_id`.
+- `sale_id`: foreign key to `sales.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`: units sold.
+- `unit_price`: price charged per unit.
+
+## Table: agent_cases
+
+One row per AI agent case. Holds the shared state ("blackboard") as JSON.
+
+- `case_id`: UUID primary key.
+- `tenant_id`.
+- `status`: `ACTIVE`, `PENDING_HUMAN`, `COMPLETED`, or `FAILED`.
+- `initiator_role`: the role of the user who started the case. All data access in the case is limited to this role.
+- `blackboard_json`: messages, shared context, step count, and approval reference.
+- `created_at`.
+
+## Table: approvals
+
+The human approval queue for agent-proposed writes.
+
+- `approval_id`: UUID primary key.
+- `case_id`: foreign key to `agent_cases.case_id`.
+- `action_type`: for example `CREATE_PO`, `STOCK_ADJUSTMENT`, `PO_LINE_AMENDMENT`.
+- `dry_run_diff_json`: the exact change that will be applied if approved.
+- `evidence_json`: supporting facts shown to the reviewer.
+- `status`: `PENDING`, `APPROVED`, or `REJECTED`.
+- `reviewer_id`: foreign key to `employees.id`. Empty until a decision is made.
+- `decision_note`: reviewer's explanation.
+
+## Relationship Summary
+
+- `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.
+- `purchase_orders` 1 → N `goods_received_notes` 1 → N `grn_lines` N → 1 `items`.
+- `items` 1 → N `stock_movements`; `employees` 1 → N `stock_movements`.
+- `employees` 1 → N `sales` 1 → N `sale_lines` N → 1 `items`.
+- `agent_cases` 1 → N `approvals`; `employees` 1 → N `approvals` (as reviewer).
+
+## Enumerated Values
+
+| Field | Allowed values |
+|:--|:--|
+| `employees.role` | `Cashier`, `Storekeeper`, `Purchasing_Officer`, `Manager`, `Admin` |
+| `purchase_orders.status` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PARTIALLY_RECEIVED`, `RECEIVED`, `CLOSED` |
+| `stock_movements.movement_type` | `SALE`, `GRN`, `ADJUSTMENT`, `RETURN` |
+| `agent_cases.status` | `ACTIVE`, `PENDING_HUMAN`, `COMPLETED`, `FAILED` |
+| `approvals.status` | `PENDING`, `APPROVED`, `REJECTED` |
+
+## 5-Tier RBAC Permission Matrix
+
+Zentio has exactly 5 roles. Access is enforced at the API layer and at the database query layer. Key: **R** = read, **R\*** = read with restricted columns, **W** = create or update through the application workflow, **—** = no access.
+
+### Table-level access by role
+
+| Table | Cashier | Storekeeper | Purchasing_Officer | Manager | Admin |
+|:--|:--|:--|:--|:--|:--|
+| `employees` | — | — | — | R (no `password_hash`) | R + W |
+| `suppliers` | — | R | R + W | R + W | R + W |
+| `items` | R\* (no `unit_cost`) | R\* (no `unit_cost`) | R | R + W (approved changes) | R + W |
+| `purchase_orders` | — | R | R + W | R + W | R + W |
+| `po_lines` | — | R\* (no `unit_price`) | R + W | R + W | R + W |
+| `goods_received_notes` | — | R + W | R | R | R + W |
+| `grn_lines` | — | R + W | R | R | R + W |
+| `stock_movements` | — | R | R | R | R |
+| `sales` | R + W (own sales only) | — | R | R | R |
+| `sale_lines` | R + W (own sales only) | — | R | R | R |
+| `agent_cases` | R (own cases) | R (own cases) | R (own cases) | R (all) | R (all) |
+| `approvals` | — | R (own requests) | R + decide | R + decide | R + decide |
+
+`stock_movements` rows are created by the system when a sale, GRN, return, or approved adjustment happens. No role edits them directly.
+
+### What each role can read, write, and approve
+
+| Role | Can read | Can write | Can approve |
+|:--|:--|:--|:--|
+| **Cashier** | Item name, category, `sale_price`, `stock_qty`, reorder values; own sales | POS sales, returns, voids of own sales; discounts up to 10% | Nothing |
+| **Storekeeper** | Items (no `unit_cost`), suppliers, purchase orders and quantities, stock movements | GRNs against `APPROVED` or `PARTIALLY_RECEIVED` POs; stock adjustment requests | Nothing |
+| **Purchasing_Officer** | Items including `unit_cost`, suppliers, POs, GRNs, sales, stock movements, approvals | Draft and submit POs, close POs, supplier records | POs and AI reorder proposals up to $1,000; PO line amendments |
+| **Manager** | Everything in business tables except `password_hash`; all agent cases, approvals, and traces | Approved data corrections and reorder-level changes | POs above $1,000, stock adjustments, reorder-level changes, data corrections, discounts above 10%, low-confidence AI answers |
+| **Admin** | Everything except `password_hash` (never exposed to anyone) | User accounts and roles; all Manager actions | Everything a Manager can approve |
+
+### Restricted data (Permission Denied for unauthorised roles)
+
+- `unit_cost` (cost price): Purchasing_Officer, Manager, Admin only.
+- `po_lines.unit_price`: Purchasing_Officer, Manager, Admin only.
+- Payroll, salary, and administrative tables or data: Admin only. Cashiers and Storekeepers can never access them. The 12 tables above hold no payroll data, so such requests are refused.
+- `employees`: Manager (read) and Admin (read and write) only.
+- `password_hash`: never returned by any API, query, or AI agent to anyone.
+
+Asking for restricted data returns error code `RBAC_ROLE_VIOLATION` (shown as "Permission Denied").
+
+### AI agent permissions
+
+- **Help Agent:** zero direct database write access. It only explains and cites facts the asking user's role is allowed to see. It retrieves facts through the DB & System Agent in the asking user's role scope.
+- **POS Agent (Cashier scope):** cannot read `unit_cost`, payroll, or run administrative queries.
+- **DB & System Agent:** can run read-only SQL through the SQL guard (single `SELECT` statements only, allow-listed tables, row limit). To change data it must call `actions.dry_run()`, which creates a pending approval instead of writing.
+- Every agent inherits the role of `agent_cases.initiator_role`. An agent can never see more than the user who asked.
