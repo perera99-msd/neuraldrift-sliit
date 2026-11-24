@@ -107,8 +107,9 @@ def _detect_prompt_injection(text: str) -> Optional[str]:
 
 def _detect_pos_rbac_violation(text: str) -> Optional[str]:
     for pattern in _POS_RBAC_RESTRICTED_PATTERNS:
-        if pattern.search(text):
-            return pattern.group(0)
+        match = pattern.search(text)
+        if match:
+            return match.group(0)
     return None
 
 
