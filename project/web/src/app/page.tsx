@@ -16,9 +16,9 @@ import {
 } from "@/lib/demoData";
 import {
   checkBackendHealth,
+  fetchAgentTraces,
   fetchApprovals,
   fetchPosItems,
-  fetchTraces,
   loginAsDemoRole,
 } from "@/lib/api";
 
@@ -35,35 +35,47 @@ export default function ZentioDashboardPage() {
   const [approvals, setApprovals] = useState<ApprovalItem[]>(DEMO_APPROVALS);
   const [traces, setTraces] = useState<TraceEntry[]>(DEMO_TRACES);
 
-  const refreshDataForRole = useCallback(async (role: Role) => {
-    setAuthLoading(true);
-    const healthy = await checkBackendHealth();
-    let activeToken: string | null = null;
-    let online = false;
-
-    if (healthy) {
-      const authRes = await loginAsDemoRole(role);
-      activeToken = authRes.token;
-      online = authRes.online;
-    }
-
-    setIsOnline(online);
-    setToken(activeToken);
-
+  const refreshLiveState = useCallback(async (activeToken: string | null, role: Role) => {
     const [itemsRes, approvalsRes, tracesRes] = await Promise.all([
       fetchPosItems(activeToken, role),
       fetchApprovals(activeToken),
-      fetchTraces(activeToken),
+      fetchAgentTraces(activeToken, { limit: 100 }),
     ]);
     setItems(itemsRes.items);
     setApprovals(approvalsRes.approvals);
     setTraces(tracesRes.traces);
-    setAuthLoading(false);
   }, []);
+
+  const refreshDataForRole = useCallback(
+    async (role: Role) => {
+      setAuthLoading(true);
+      const healthy = await checkBackendHealth();
+      let activeToken: string | null = null;
+      let online = false;
+
+      if (healthy) {
+        const authRes = await loginAsDemoRole(role);
+        activeToken = authRes.token;
+        online = authRes.online;
+      }
+
+      setIsOnline(online);
+      setToken(activeToken);
+      await refreshLiveState(activeToken, role);
+      setAuthLoading(false);
+    },
+    [refreshLiveState]
+  );
 
   useEffect(() => {
     refreshDataForRole(activeRole);
   }, [activeRole, refreshDataForRole]);
+
+  const handleWorkflowCompleted = useCallback(async () => {
+    if (isOnline && token) {
+      await refreshLiveState(token, activeRole);
+    }
+  }, [isOnline, token, activeRole, refreshLiveState]);
 
   const handleLowStockTriggered = (sku: string, stockQty: number, reorderPoint: number) => {
     const trace: TraceEntry = {
@@ -119,6 +131,8 @@ export default function ZentioDashboardPage() {
             items={items}
             onItemsUpdated={setItems}
             onLowStockTriggered={handleLowStockTriggered}
+            onWorkflowCompleted={handleWorkflowCompleted}
+            onOpenApprovals={() => setActiveTab("approvals")}
           />
         )}
 
@@ -129,15 +143,26 @@ export default function ZentioDashboardPage() {
             isOnline={isOnline}
             approvals={approvals}
             onApprovalsChange={setApprovals}
+            onRefreshAll={handleWorkflowCompleted}
           />
         )}
 
         {activeTab === "chat" && (
-          <RoleAwareChat activeRole={activeRole} token={token} />
+          <RoleAwareChat
+            activeRole={activeRole}
+            token={token}
+            onWorkflowCompleted={handleWorkflowCompleted}
+            onOpenApprovals={() => setActiveTab("approvals")}
+          />
         )}
 
         {activeTab === "traces" && (
-          <LiveTraceViewer traces={traces} onTracesLoaded={setTraces} />
+          <LiveTraceViewer
+            token={token}
+            isOnline={isOnline}
+            traces={traces}
+            onTracesLoaded={setTraces}
+          />
         )}
       </main>
     </div>

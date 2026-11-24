@@ -122,15 +122,67 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   timestamp: string;
+  case_id?: string;
+  status?: string;
   target?: AgentTarget;
   routing_path?: string[];
+  agents_involved?: string[];
   citations?: string[];
   sql_snippet?: string;
   evidence?: Array<Record<string, unknown>>;
   requires_approval?: boolean;
+  pending_approval_id?: string | null;
+  dry_run_diff?: Record<string, unknown> | null;
   fallback_used?: boolean;
   root_cause_code?: string | null;
   blocked?: boolean;
+  latency_ms?: number;
+  tokens_in?: number;
+  tokens_out?: number;
+  cost_usd?: number;
+}
+
+export interface AgentChatApiResponse {
+  case_id: string;
+  status: string;
+  reply: string;
+  answer: string;
+  final_answer: string;
+  final_response: Record<string, unknown>;
+  routing_path: string[];
+  agents_involved: string[];
+  messages: Array<Record<string, unknown>>;
+  citations: string[];
+  sanitized_sql?: string | null;
+  evidence: Array<Record<string, unknown>>;
+  root_cause_code?: string | null;
+  blocked: boolean;
+  requires_approval: boolean;
+  pending_approval_id?: string | null;
+  dry_run_diff?: Record<string, unknown> | null;
+  fallback_used: boolean;
+  latency_ms: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+}
+
+export interface AgentResumeApiResponse {
+  case_id: string;
+  approval_id: string;
+  status: string;
+  decision: string;
+  answer: string;
+  execution_result?: Record<string, unknown> | null;
+  final_response: Record<string, unknown>;
+}
+
+export interface TraceQueryParams {
+  case_id?: string;
+  sender?: string;
+  intent?: string;
+  fallback_only?: boolean;
+  limit?: number;
 }
 
 export interface TraceEntry {

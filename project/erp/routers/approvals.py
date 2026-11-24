@@ -15,7 +15,7 @@ except ImportError:  # pragma: no cover
 
 from ..auth import require_roles
 from ..database import get_db
-from ..models import Approval, ApprovalStatus, Employee, EmployeeRole
+from ..models import AgentCase, AgentCaseStatus, Approval, ApprovalStatus, Employee, EmployeeRole
 from ..schemas import ApprovalDecisionRequest, ApprovalResponse
 
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
@@ -142,6 +142,18 @@ async def decide_approval(
     approval.status = payload.decision
     approval.reviewer_id = current_user.id
     approval.decision_note = payload.decision_note
+
+    linked_case = (
+        await db.execute(
+            select(AgentCase).where(
+                AgentCase.case_id == approval.case_id,
+                AgentCase.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if linked_case is not None and linked_case.status == AgentCaseStatus.PENDING_HUMAN:
+        linked_case.status = AgentCaseStatus.COMPLETED
+
     await db.commit()
     await db.refresh(approval)
     return approval

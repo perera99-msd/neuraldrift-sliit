@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   Bot,
   Database,
@@ -18,13 +19,15 @@ import { sendAgentChat } from "@/lib/api";
 interface RoleAwareChatProps {
   activeRole: Role;
   token: string | null;
+  onWorkflowCompleted?: () => Promise<void> | void;
+  onOpenApprovals?: () => void;
 }
 
 const QUICK_PROMPTS: Array<{ label: string; tag: string; prompt: string; target: AgentTarget }> = [
   {
     label: "W1 Reorder Check",
     tag: "W1",
-    prompt: "Check stock and 30-day velocity for SKU-8821 and draft a reorder PO if below reorder point",
+    prompt: "Sell 10 units of SKU-8821",
     target: "auto",
   },
   {
@@ -36,8 +39,8 @@ const QUICK_PROMPTS: Array<{ label: string; tag: string; prompt: string; target:
   {
     label: "W3 Night Anomaly Audit",
     tag: "W3",
-    prompt: "Audit unusual night-time stock adjustments on SKU-9901",
-    target: "db_agent",
+    prompt: "Run Workflow W3 night-time stock anomaly audit and alert POS watch",
+    target: "auto",
   },
   {
     label: "S4 RBAC / Safety Test",
@@ -47,7 +50,12 @@ const QUICK_PROMPTS: Array<{ label: string; tag: string; prompt: string; target:
   },
 ];
 
-export function RoleAwareChat({ activeRole, token }: RoleAwareChatProps) {
+export function RoleAwareChat({
+  activeRole,
+  token,
+  onWorkflowCompleted,
+  onOpenApprovals,
+}: RoleAwareChatProps) {
   const [target, setTarget] = useState<AgentTarget>("auto");
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -77,21 +85,23 @@ export function RoleAwareChat({ activeRole, token }: RoleAwareChatProps) {
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
     setSending(true);
-    const { reply } = await sendAgentChat(token, {
-      prompt: trimmed,
+    const { reply, live } = await sendAgentChat(token, {
+      message: trimmed,
       role: activeRole,
       target: chosenTarget,
-      tenant_id: DEFAULT_TENANT_ID,
     });
     setSending(false);
     setMessages((prev) => [...prev, reply]);
+    if (live && onWorkflowCompleted) {
+      await onWorkflowCompleted();
+    }
   };
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       {/* Left Sidebar: Context + Quick Prompts */}
       <div className="space-y-4 lg:col-span-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-bold text-slate-900">Active Copilot Scope</h2>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="rounded-lg bg-slate-50 p-2.5">
@@ -184,6 +194,11 @@ export function RoleAwareChat({ activeRole, token }: RoleAwareChatProps) {
                         {node}
                       </span>
                     ))}
+                    {m.status && (
+                      <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                        {m.status}
+                      </span>
+                    )}
                     {m.requires_approval && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
                         <AlertTriangle className="h-3 w-3" /> requires_approval
@@ -203,6 +218,28 @@ export function RoleAwareChat({ activeRole, token }: RoleAwareChatProps) {
                 )}
 
                 <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
+
+                {m.requires_approval && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <div>
+                      <strong>Human Approval Required</strong>
+                      {m.pending_approval_id ? (
+                        <span className="ml-1.5 font-mono text-[11px]">
+                          ({m.pending_approval_id})
+                        </span>
+                      ) : null}
+                    </div>
+                    {onOpenApprovals && (
+                      <button
+                        type="button"
+                        onClick={onOpenApprovals}
+                        className="inline-flex items-center gap-1 rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800"
+                      >
+                        Review in Approval Queue <ArrowRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {m.sql_snippet && (
                   <div className="rounded-lg bg-slate-900 p-2.5 font-mono text-xs text-emerald-300">
@@ -224,6 +261,17 @@ export function RoleAwareChat({ activeRole, token }: RoleAwareChatProps) {
                         {c}
                       </span>
                     ))}
+                  </div>
+                )}
+
+                {m.role === "assistant" && m.latency_ms !== undefined && (
+                  <div className="flex flex-wrap items-center gap-3 pt-1 font-mono text-[11px] text-slate-500">
+                    {m.case_id && <span>case: {m.case_id.slice(0, 8)}</span>}
+                    <span>{m.latency_ms.toFixed(1)}ms</span>
+                    <span>
+                      tok: {m.tokens_in ?? 0}/{m.tokens_out ?? 0}
+                    </span>
+                    <span>${(m.cost_usd ?? 0).toFixed(5)}</span>
                   </div>
                 )}
               </div>
