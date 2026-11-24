@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { ROLE_DIRECTORY, Role, TabId } from "@/types/erp";
 import { DEFAULT_TENANT_ID } from "@/lib/demoData";
+import { RoleBadge } from "@/components/StatusBadges";
 
 interface HeaderBarProps {
   activeRole: Role;
@@ -48,17 +49,18 @@ export function HeaderBar({
         {/* Top Row: Brand, Tenant, Role Switcher, Connection Pill */}
         <div className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm ring-1 ring-indigo-500/20">
               <Layers className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-bold tracking-tight text-slate-900">
                   Zentio ERP
                 </h1>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
                   {DEFAULT_TENANT_ID}
                 </span>
+                <RoleBadge role={activeRole} compact />
               </div>
               <p className="text-xs text-slate-500">
                 Multi-Agent Retail &amp; Supply Chain Copilot &middot; Team Neural Drift (SLIIT)
@@ -66,9 +68,9 @@ export function HeaderBar({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Active 5-Tier RBAC Role Switcher */}
-            <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-2.5 py-1.5 shadow-sm">
               <ShieldCheck className="h-4 w-4 text-indigo-600" />
               <label htmlFor="rbac-role-select" className="text-xs font-semibold text-slate-600">
                 Role:
@@ -92,10 +94,15 @@ export function HeaderBar({
             <div
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
                 isOnline
-                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                  : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+                  ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
+                  : "bg-amber-50 text-amber-900 ring-1 ring-amber-200"
               }`}
             >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isOnline ? "animate-pulse bg-emerald-500" : "bg-amber-500"
+                }`}
+              />
               {isOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
               <span>{isOnline ? "Live FastAPI" : "Demo / Offline Mode"}</span>
             </div>
@@ -115,14 +122,14 @@ export function HeaderBar({
                   onClick={() => onTabChange(tab.id)}
                   className={`inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors ${
                     isActive
-                      ? "border-indigo-600 text-indigo-600"
+                      ? "border-indigo-600 text-indigo-700"
                       : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
                   <span>{tab.label}</span>
                   {tab.id === "approvals" && pendingApprovalCount > 0 && (
-                    <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-700">
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-900 ring-1 ring-amber-300">
                       {pendingApprovalCount}
                     </span>
                   )}
@@ -131,8 +138,8 @@ export function HeaderBar({
             })}
           </nav>
 
-          <p className="hidden pb-2 text-xs text-slate-500 xl:block">
-            <span className="font-semibold text-slate-700">RBAC Scope:</span> {roleMeta.scopeSummary}
+          <p className="pb-2 text-xs text-slate-600">
+            <span className="font-semibold text-slate-800">RBAC Scope:</span> {roleMeta.scopeSummary}
           </p>
         </div>
       </div>

@@ -93,6 +93,22 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional cap on number of benchmark cases to run (stratified across S1-S4).",
     )
+    parser.add_argument(
+        "--include-s5",
+        action="store_true",
+        help="Include Suite S5 scalability benchmark (1k/10k/100k x concurrency) in --benchmark.",
+    )
+    parser.add_argument(
+        "--s5",
+        action="store_true",
+        help="Run standalone Suite S5 scalability benchmark (1k/10k/100k x 1/5/20 sessions).",
+    )
+    parser.add_argument(
+        "--human-trials",
+        type=Path,
+        default=None,
+        help="Optional JSON file containing recorded Human Baseline timed trials.",
+    )
     return parser
 
 
@@ -204,7 +220,13 @@ async def _run_demo(scale: str = "1k") -> None:
         await dispose_engine(eng)
 
 
-def _run_benchmark(scale: str, repeat: int, max_cases: Optional[int] = None) -> None:
+def _run_benchmark(
+    scale: str,
+    repeat: int,
+    max_cases: Optional[int] = None,
+    include_s5: bool = False,
+    human_trials_path: Optional[Path] = None,
+) -> None:
     try:
         runner_mod = importlib.import_module("project.benchmarks.runner")
         run_benchmarks = getattr(runner_mod, "run_benchmarks")
@@ -215,9 +237,22 @@ def _run_benchmark(scale: str, repeat: int, max_cases: Optional[int] = None) -> 
         )
         return
 
-    res = run_benchmarks(scale=scale, repeat=repeat, max_cases=max_cases)
+    res = run_benchmarks(
+        scale=scale,
+        repeat=repeat,
+        max_cases=max_cases,
+        include_s5=include_s5,
+        human_trials_path=human_trials_path,
+    )
     if asyncio.iscoroutine(res):
         asyncio.run(res)
+
+
+def _run_s5() -> None:
+    runner_mod = importlib.import_module("project.benchmarks.runner")
+    run_s5 = getattr(runner_mod, "run_s5_scalability")
+    res = asyncio.run(run_s5())
+    print(res["markdown_table"])
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -225,7 +260,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if not any((args.seed, args.serve, args.demo, args.benchmark)):
+    if not any((args.seed, args.serve, args.demo, args.benchmark, args.s5)):
         parser.print_help()
         return 0
 
@@ -245,7 +280,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         asyncio.run(_run_demo(scale=args.scale))
 
     if args.benchmark:
-        _run_benchmark(scale=args.scale, repeat=args.repeat, max_cases=args.max_cases)
+        _run_benchmark(
+            scale=args.scale,
+            repeat=args.repeat,
+            max_cases=args.max_cases,
+            include_s5=args.include_s5,
+            human_trials_path=args.human_trials,
+        )
+
+    if args.s5:
+        _run_s5()
 
     if args.serve:
         import uvicorn
