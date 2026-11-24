@@ -8,13 +8,18 @@ import {
   Bot,
   Database,
   Send,
-  ShieldAlert,
   Sparkles,
   User,
 } from "lucide-react";
 import { AgentTarget, ChatMessage, Role } from "@/types/erp";
 import { DEFAULT_TENANT_ID } from "@/lib/demoData";
 import { sendAgentChat } from "@/lib/api";
+import {
+  BlockedPolicyBadge,
+  FallbackWarningBadge,
+  RoleBadge,
+  WorkflowStatusBadge,
+} from "@/components/StatusBadges";
 
 interface RoleAwareChatProps {
   activeRole: Role;
@@ -104,13 +109,15 @@ export function RoleAwareChat({
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-bold text-slate-900">Active Copilot Scope</h2>
           <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-lg bg-slate-50 p-2.5">
+            <div className="rounded-lg bg-slate-50 p-2.5 ring-1 ring-slate-200/70">
               <div className="text-slate-500">Tenant ID</div>
-              <div className="font-mono font-bold text-slate-900">{DEFAULT_TENANT_ID}</div>
+              <div className="mt-0.5 font-mono font-bold text-slate-900">{DEFAULT_TENANT_ID}</div>
             </div>
-            <div className="rounded-lg bg-indigo-50 p-2.5">
-              <div className="text-indigo-600">RBAC Role</div>
-              <div className="font-mono font-bold text-indigo-900">{activeRole}</div>
+            <div className="rounded-lg bg-indigo-50/70 p-2.5 ring-1 ring-indigo-100">
+              <div className="text-indigo-700">RBAC Role</div>
+              <div className="mt-1">
+                <RoleBadge role={activeRole} compact />
+              </div>
             </div>
           </div>
 
@@ -187,33 +194,21 @@ export function RoleAwareChat({
                 {m.role === "assistant" && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {m.routing_path?.map((node, idx) => (
-                      <span
-                        key={`${node}-${idx}`}
-                        className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-100"
-                      >
-                        {node}
-                      </span>
+                      <React.Fragment key={`${node}-${idx}`}>
+                        {idx > 0 && <span className="text-[10px] text-slate-400">&rarr;</span>}
+                        <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-100">
+                          {node}
+                        </span>
+                      </React.Fragment>
                     ))}
-                    {m.status && (
-                      <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-                        {m.status}
+                    {m.status && <WorkflowStatusBadge status={m.status} compact />}
+                    {m.requires_approval && m.status !== "PENDING_HUMAN" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-300">
+                        <AlertTriangle className="h-2.5 w-2.5" /> requires_approval
                       </span>
                     )}
-                    {m.requires_approval && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                        <AlertTriangle className="h-3 w-3" /> requires_approval
-                      </span>
-                    )}
-                    {m.blocked && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">
-                        <ShieldAlert className="h-3 w-3" /> {m.root_cause_code || "BLOCKED"}
-                      </span>
-                    )}
-                    {m.fallback_used && (
-                      <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                        fallback_used
-                      </span>
-                    )}
+                    {m.blocked && <BlockedPolicyBadge code={m.root_cause_code} compact />}
+                    {m.fallback_used && <FallbackWarningBadge compact />}
                   </div>
                 )}
 
