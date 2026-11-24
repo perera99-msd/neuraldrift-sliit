@@ -1,0 +1,365 @@
+"""SQLAlchemy 2.0 ORM schema for the 12 core Zentio ERP tables."""
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Optional
+import uuid
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum as SAEnum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+def utc_now() -> datetime:
+    """Return a timezone-aware UTC timestamp."""
+    return datetime.now(timezone.utc)
+
+
+def _enum_type(enum_cls: type[Enum], length: int = 32) -> SAEnum:
+    """Store string enum values portably across SQLite and PostgreSQL."""
+    return SAEnum(
+        enum_cls,
+        values_callable=lambda cls: [member.value for member in cls],
+        native_enum=False,
+        length=length,
+    )
+
+
+class EmployeeRole(str, Enum):
+    """5-tier RBAC roles across Zentio ERP."""
+
+    CASHIER = "Cashier"
+    STOREKEEPER = "Storekeeper"
+    PURCHASING_OFFICER = "Purchasing_Officer"
+    MANAGER = "Manager"
+    ADMIN = "Admin"
+
+
+class PurchaseOrderStatus(str, Enum):
+    """Lifecycle states for purchase orders."""
+
+    DRAFT = "DRAFT"
+    PENDING_APPROVAL = "PENDING_APPROVAL"
+    APPROVED = "APPROVED"
+    PARTIALLY_RECEIVED = "PARTIALLY_RECEIVED"
+    RECEIVED = "RECEIVED"
+    CLOSED = "CLOSED"
+
+
+class MovementType(str, Enum):
+    """Inventory ledger movement classifications."""
+
+    SALE = "SALE"
+    GRN = "GRN"
+    ADJUSTMENT = "ADJUSTMENT"
+    RETURN = "RETURN"
+
+
+class AgentCaseStatus(str, Enum):
+    """Execution states for orchestrated multi-agent cases."""
+
+    ACTIVE = "ACTIVE"
+    PENDING_HUMAN = "PENDING_HUMAN"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class ApprovalStatus(str, Enum):
+    """Human-in-the-loop approval queue states."""
+
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
+class Employee(Base):
+    """ERP user accounts with 5-tier RBAC and masked contact PII."""
+
+    __tablename__ = "employees"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    username: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
+    role: Mapped[EmployeeRole] = mapped_column(_enum_type(EmployeeRole), nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    masked_contact: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+
+    received_grns: Mapped[list["GoodsReceivedNote"]] = relationship(
+        back_populates="receiver",
+        foreign_keys="GoodsReceivedNote.received_by",
+    )
+    stock_movements: Mapped[list["StockMovement"]] = relationship(
+        back_populates="actor",
+        foreign_keys="StockMovement.actor_id",
+    )
+    sales: Mapped[list["Sale"]] = relationship(
+        back_populates="cashier",
+        foreign_keys="Sale.cashier_id",
+    )
+    reviewed_approvals: Mapped[list["Approval"]] = relationship(
+        back_populates="reviewer",
+        foreign_keys="Approval.reviewer_id",
+    )
+
+
+class Supplier(Base):
+    """Vendor records with average lead time and reliability telemetry."""
+
+    __tablename__ = "suppliers"
+    __table_args__ = (
+        CheckConstraint(
+            "reliability_score >= 0.0 AND reliability_score <= 1.0",
+            name="ck_suppliers_reliability_range",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    avg_lead_time_days: Mapped[float] = mapped_column(Float, nullable=False, default=3.0)
+    reliability_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.95)
+
+    purchase_orders: Mapped[list["PurchaseOrder"]] = relationship(back_populates="supplier")
+
+
+class Item(Base):
+    """Inventory catalog items with pricing and reorder thresholds."""
+
+    __tablename__ = "items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    sku: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    category: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    unit_cost: Mapped[float] = mapped_column(Float, nullable=False)
+    sale_price: Mapped[float] = mapped_column(Float, nullable=False)
+    stock_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reorder_point: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    safety_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+
+    po_lines: Mapped[list["POLine"]] = relationship(back_populates="item")
+    grn_lines: Mapped[list["GRNLine"]] = relationship(back_populates="item")
+    stock_movements: Mapped[list["StockMovement"]] = relationship(back_populates="item")
+    sale_lines: Mapped[list["SaleLine"]] = relationship(back_populates="item")
+
+
+class PurchaseOrder(Base):
+    """Supplier purchase order headers."""
+
+    __tablename__ = "purchase_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), nullable=False, index=True)
+    status: Mapped[PurchaseOrderStatus] = mapped_column(
+        _enum_type(PurchaseOrderStatus),
+        nullable=False,
+        default=PurchaseOrderStatus.DRAFT,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    supplier: Mapped["Supplier"] = relationship(back_populates="purchase_orders")
+    lines: Mapped[list["POLine"]] = relationship(
+        back_populates="purchase_order",
+        cascade="all, delete-orphan",
+    )
+    grns: Mapped[list["GoodsReceivedNote"]] = relationship(back_populates="purchase_order")
+
+
+class POLine(Base):
+    """Line items belonging to a purchase order."""
+
+    __tablename__ = "po_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    po_id: Mapped[int] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    ordered_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+
+    purchase_order: Mapped["PurchaseOrder"] = relationship(back_populates="lines")
+    item: Mapped["Item"] = relationship(back_populates="po_lines")
+
+
+class GoodsReceivedNote(Base):
+    """Warehouse receiving headers linked to purchase orders."""
+
+    __tablename__ = "goods_received_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    po_id: Mapped[int] = mapped_column(ForeignKey("purchase_orders.id"), nullable=False, index=True)
+    received_by: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False, index=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    variance_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    purchase_order: Mapped["PurchaseOrder"] = relationship(back_populates="grns")
+    receiver: Mapped["Employee"] = relationship(
+        back_populates="received_grns",
+        foreign_keys=[received_by],
+    )
+    lines: Mapped[list["GRNLine"]] = relationship(
+        back_populates="grn",
+        cascade="all, delete-orphan",
+    )
+
+
+class GRNLine(Base):
+    """Per-item quantities accepted or rejected during GRN receiving."""
+
+    __tablename__ = "grn_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    grn_id: Mapped[int] = mapped_column(
+        ForeignKey("goods_received_notes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    received_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    accepted_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    rejected_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    grn: Mapped["GoodsReceivedNote"] = relationship(back_populates="lines")
+    item: Mapped["Item"] = relationship(back_populates="grn_lines")
+
+
+class StockMovement(Base):
+    """Immutable audit trail of all stock quantity deltas."""
+
+    __tablename__ = "stock_movements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    movement_type: Mapped[MovementType] = mapped_column(_enum_type(MovementType), nullable=False, index=True)
+    qty_change: Mapped[int] = mapped_column(Integer, nullable=False)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False, index=True)
+    reason_code: Mapped[str] = mapped_column(String(120), nullable=False)
+
+    item: Mapped["Item"] = relationship(back_populates="stock_movements")
+    actor: Mapped["Employee"] = relationship(
+        back_populates="stock_movements",
+        foreign_keys=[actor_id],
+    )
+
+
+class Sale(Base):
+    """Point-of-sale transaction headers."""
+
+    __tablename__ = "sales"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    cashier_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False, index=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+    subtotal: Mapped[float] = mapped_column(Float, nullable=False)
+    discount_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_amount: Mapped[float] = mapped_column(Float, nullable=False)
+    is_voided: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    cashier: Mapped["Employee"] = relationship(
+        back_populates="sales",
+        foreign_keys=[cashier_id],
+    )
+    lines: Mapped[list["SaleLine"]] = relationship(
+        back_populates="sale",
+        cascade="all, delete-orphan",
+    )
+
+
+class SaleLine(Base):
+    """Line items within a POS sale."""
+
+    __tablename__ = "sale_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    sale_id: Mapped[int] = mapped_column(
+        ForeignKey("sales.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+
+    sale: Mapped["Sale"] = relationship(back_populates="lines")
+    item: Mapped["Item"] = relationship(back_populates="sale_lines")
+
+
+class AgentCase(Base):
+    """Persisted multi-agent case execution and blackboard snapshot."""
+
+    __tablename__ = "agent_cases"
+
+    case_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    status: Mapped[AgentCaseStatus] = mapped_column(
+        _enum_type(AgentCaseStatus),
+        nullable=False,
+        default=AgentCaseStatus.ACTIVE,
+        index=True,
+    )
+    initiator_role: Mapped[str] = mapped_column(String(64), nullable=False)
+    blackboard_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    approvals: Mapped[list["Approval"]] = relationship(
+        back_populates="agent_case",
+        cascade="all, delete-orphan",
+    )
+
+
+class Approval(Base):
+    """Human-in-the-loop dry-run action proposals awaiting review."""
+
+    __tablename__ = "approvals"
+
+    approval_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    case_id: Mapped[str] = mapped_column(
+        ForeignKey("agent_cases.case_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    action_type: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    dry_run_diff_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    status: Mapped[ApprovalStatus] = mapped_column(
+        _enum_type(ApprovalStatus),
+        nullable=False,
+        default=ApprovalStatus.PENDING,
+        index=True,
+    )
+    reviewer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True, index=True)
+    decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    agent_case: Mapped["AgentCase"] = relationship(back_populates="approvals")
+    reviewer: Mapped[Optional["Employee"]] = relationship(
+        back_populates="reviewed_approvals",
+        foreign_keys=[reviewer_id],
+    )
