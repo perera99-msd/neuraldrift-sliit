@@ -20,7 +20,7 @@ from ..schemas import ApprovalDecisionRequest, ApprovalResponse
 
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
 
-_PO_ACTIONS = {"CREATE_PO", "PO_LINE_AMENDMENT"}
+_PO_ACTIONS = {"CREATE_PO", "AMEND_PO_LINE", "PO_LINE_AMENDMENT"}
 
 
 @router.get("/", response_model=list[ApprovalResponse])
