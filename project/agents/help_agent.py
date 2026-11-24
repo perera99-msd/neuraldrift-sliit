@@ -298,7 +298,7 @@ class HelpAgent:
                     answer=(
                         f"The GRN for PO-{po_id} ({sku}) was rejected with error code `GRN_OVER_RECEIPT_TOLERANCE` "
                         f"because the received quantity ({effective_received} units) exceeds the maximum allowed "
-                        f"tolerance of {max_allowed} units ({tol_pct:g}% over PO-{po_id} ordered quantity of "
+                        f"over-receipt tolerance of {max_allowed} units ({tol_pct:g}% over PO-{po_id} ordered quantity of "
                         f"{ordered_qty} units; excess of {effective_excess} units). "
                         f"Remediation options: (A) {steps[0]} (B) {steps[1]}"
                     ),
@@ -590,7 +590,10 @@ class HelpAgent:
                     "po_id": po_info["po_id"],
                     "sku": po_info["sku"],
                     "ordered_qty": po_info["ordered_qty"],
+                    "attempted_received_qty": po_info.get("attempted_received_qty"),
                     "max_allowed_qty": po_info["max_allowed_qty"],
+                    "excess_qty": po_info.get("excess_qty"),
+                    "tolerance_pct": po_info.get("tolerance_pct"),
                 }
             )
         if diagnostics.get("item_info"):
@@ -617,9 +620,10 @@ class HelpAgent:
         if llm_client is not None:
             sys_prompt = (
                 f"You are the Zentio ERP Help Agent assisting a user with role '{role}'. "
-                "You have ZERO database write access. Never invent policies or numbers, and "
-                "never disclose unit_cost or payroll to Cashier or Storekeeper roles. "
-                "Ground your answer strictly in the provided KB chunks and DB diagnostics."
+                "You have ZERO database write access. Policy thresholds: 5% GRN over-receipt tolerance, "
+                "10% Cashier discount cap, $1,000 Purchasing_Officer PO approval threshold, 0.75 confidence gate. "
+                "Never invent policies, IDs, or numbers, and never disclose unit_cost, po_lines.unit_price, "
+                "or payroll/password_hash to restricted roles. Ground your answer strictly in the KB chunks and DB diagnostics."
             )
             user_prompt = (
                 f"User Question: {query}\n\n"
