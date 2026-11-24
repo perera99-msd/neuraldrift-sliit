@@ -4,6 +4,15 @@ import React, { useMemo, useState } from "react";
 import { Activity, AlertCircle, Clock, Coins, Cpu, RefreshCw, Upload } from "lucide-react";
 import { TraceEntry } from "@/types/erp";
 import { fetchAgentTraces } from "@/lib/api";
+import { FallbackWarningBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
+
+const INTENT_STYLES: Record<string, string> = {
+  event: "bg-sky-100 text-sky-900 ring-sky-200",
+  query: "bg-indigo-100 text-indigo-900 ring-indigo-200",
+  answer: "bg-emerald-100 text-emerald-900 ring-emerald-200",
+  proposal: "bg-violet-100 text-violet-900 ring-violet-200",
+  escalation: "bg-rose-100 text-rose-900 ring-rose-200",
+};
 
 interface LiveTraceViewerProps {
   token: string | null;
@@ -239,28 +248,25 @@ export function LiveTraceViewer({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-xs font-bold text-indigo-800 ring-1 ring-indigo-200/70">
                   {entry.sender} &rarr; {entry.receiver}
                 </span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase text-slate-700">
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase ring-1 ${
+                    INTENT_STYLES[entry.intent] || "bg-slate-100 text-slate-700 ring-slate-200"
+                  }`}
+                >
                   {entry.intent}
                 </span>
                 <span className="font-mono text-xs font-semibold text-slate-600">{entry.case_id}</span>
                 {entry.action_or_tool && (
-                  <span className="rounded bg-emerald-50 px-2 py-0.5 font-mono text-[11px] text-emerald-700">
+                  <span className="rounded bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-800 ring-1 ring-emerald-200/70">
                     tool: {entry.action_or_tool}
                   </span>
                 )}
-                {entry.requires_approval && (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                    requires_approval
-                  </span>
-                )}
-                {entry.fallback_used && (
-                  <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">
-                    fallback_used
-                  </span>
-                )}
+                {entry.requires_approval && <WorkflowStatusBadge status="PENDING_HUMAN" compact />}
+                {entry.error && <WorkflowStatusBadge status="FAILED" compact />}
+                {entry.fallback_used && <FallbackWarningBadge compact />}
               </div>
 
               <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-slate-500">

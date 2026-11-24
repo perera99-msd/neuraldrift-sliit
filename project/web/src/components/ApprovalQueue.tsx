@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { ApprovalItem, Role } from "@/types/erp";
 import { decideApproval, fetchApprovals, resumeAgentCase } from "@/lib/api";
+import { RoleBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
 
 interface ApprovalQueueProps {
   activeRole: Role;
@@ -180,20 +181,35 @@ export function ApprovalQueue({
             </button>
           )}
           <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-1">
-            {(["ALL", "PENDING", "APPROVED", "REJECTED"] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  statusFilter === st
-                    ? "bg-indigo-600 text-white"
-                    : "text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+            {(["ALL", "PENDING", "APPROVED", "REJECTED"] as const).map((st) => {
+              const count =
+                st === "ALL"
+                  ? approvals.length
+                  : approvals.filter((a) => a.status === st).length;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    statusFilter === st
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <span>{st}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
+                      statusFilter === st
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -216,12 +232,13 @@ export function ApprovalQueue({
       )}
 
       {(activeRole === "Cashier" || activeRole === "Storekeeper") && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
           <Lock className="h-4 w-4 shrink-0 text-amber-700" />
+          <RoleBadge role={activeRole} compact />
           <span>
-            Read-only view for <strong>{activeRole}</strong>. Switch role to{" "}
-            <strong>Purchasing_Officer</strong>, <strong>Manager</strong>, or <strong>Admin</strong> to
-            approve or reject dry-run proposals.
+            Read-only view. Switch role to <strong>Purchasing_Officer</strong>,{" "}
+            <strong>Manager</strong>, or <strong>Admin</strong> to approve or reject dry-run
+            proposals.
           </span>
         </div>
       )}
@@ -248,17 +265,10 @@ export function ApprovalQueue({
                       <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white">
                         {item.action_type}
                       </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                          item.status === "PENDING"
-                            ? "bg-amber-100 text-amber-800"
-                            : item.status === "APPROVED"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-rose-100 text-rose-800"
-                        }`}
-                      >
-                        {item.status}
-                      </span>
+                      <WorkflowStatusBadge
+                        status={item.status === "PENDING" ? "PENDING_HUMAN" : item.status}
+                        compact
+                      />
                       <span className="font-mono text-xs text-slate-500">{item.approval_id}</span>
                       <span className="text-xs text-slate-400">case: {item.case_id}</span>
                     </div>

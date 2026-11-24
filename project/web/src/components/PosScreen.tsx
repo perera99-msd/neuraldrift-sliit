@@ -18,6 +18,7 @@ import {
 import { CartLine, ERPItem, OfflineSaleEntry, Role } from "@/types/erp";
 import { canRoleViewCost } from "@/lib/demoData";
 import { postPosSale, sendAgentChat } from "@/lib/api";
+import { FallbackWarningBadge, RoleBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
 
 const OFFLINE_QUEUE_KEY = "zentio_offline_pos_queue_v1";
 const DISCOUNT_POLICY_MAX_PCT = 10.0;
@@ -53,6 +54,8 @@ export function PosScreen({
   const [statusBanner, setStatusBanner] = useState<{
     tone: "success" | "warning" | "error";
     text: string;
+    workflowStatus?: string | null;
+    fallbackUsed?: boolean;
     approvalId?: string | null;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -230,6 +233,8 @@ export function PosScreen({
         setStatusBanner({
           tone: "error",
           text: chatRes.raw.reply || "POS sale blocked by policy.",
+          workflowStatus: "FAILED",
+          fallbackUsed: chatRes.raw.fallback_used,
         });
         return;
       }
@@ -242,12 +247,16 @@ export function PosScreen({
         setStatusBanner({
           tone: "warning",
           text: `Sale posted & W1 low-stock triggered! Reorder PO proposal queued (${chatRes.raw.pending_approval_id}) — awaiting human approval.`,
+          workflowStatus: chatRes.raw.status || "PENDING_HUMAN",
+          fallbackUsed: chatRes.raw.fallback_used,
           approvalId: chatRes.raw.pending_approval_id,
         });
       } else {
         setStatusBanner({
           tone: "success",
           text: chatRes.raw.reply || `POS Sale posted successfully ($${totalAmount.toFixed(2)}).`,
+          workflowStatus: chatRes.raw.status || "COMPLETED",
+          fallbackUsed: chatRes.raw.fallback_used,
         });
       }
       return;
@@ -321,15 +330,21 @@ export function PosScreen({
     <div className="space-y-5">
       {statusBanner && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-medium shadow-sm ${
             statusBanner.tone === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
               : statusBanner.tone === "warning"
-              ? "border-amber-200 bg-amber-50 text-amber-800"
-              : "border-rose-200 bg-rose-50 text-rose-800"
+              ? "border-amber-200 bg-amber-50 text-amber-900"
+              : "border-rose-200 bg-rose-50 text-rose-900"
           }`}
         >
-          <span>{statusBanner.text}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {statusBanner.workflowStatus && (
+              <WorkflowStatusBadge status={statusBanner.workflowStatus} compact />
+            )}
+            {statusBanner.fallbackUsed && <FallbackWarningBadge compact />}
+            <span>{statusBanner.text}</span>
+          </div>
           <div className="flex items-center gap-3">
             {statusBanner.approvalId && onOpenApprovals && (
               <button
@@ -387,15 +402,25 @@ export function PosScreen({
               </div>
             </div>
 
-            <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
               <span>
-                Showing {filteredItems.length} SKUs in <code className="font-mono">tenant_demo</code>
+                Showing <strong>{filteredItems.length}</strong> SKUs in{" "}
+                <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-slate-800">
+                  tenant_demo
+                </code>
               </span>
-              <span className="font-medium">
-                {showUnitCost
-                  ? "Privileged view: unit_cost visible"
-                  : `RBAC (${activeRole}): unit_cost strictly redacted`}
-              </span>
+              <div className="flex items-center gap-2">
+                <RoleBadge role={activeRole} compact />
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    showUnitCost
+                      ? "bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200"
+                      : "bg-slate-100 text-slate-700 ring-1 ring-slate-200"
+                  }`}
+                >
+                  {showUnitCost ? "unit_cost visible" : "unit_cost redacted"}
+                </span>
+              </div>
             </div>
 
             <div className="mt-3 overflow-x-auto">
