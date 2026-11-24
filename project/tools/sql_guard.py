@@ -7,7 +7,7 @@ from typing import Any
 
 import sqlglot
 from sqlglot import exp
-from sqlglot.errors import ParseError
+from sqlglot.errors import SqlglotError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -238,7 +238,7 @@ def validate_and_rewrite_sql(
 
     try:
         parsed = [node for node in sqlglot.parse(sql, read="sqlite") if node is not None]
-    except ParseError as exc:
+    except SqlglotError as exc:
         raise SQLSyntaxError(f"Failed to parse SQL: {exc}") from exc
 
     if len(parsed) != 1:
