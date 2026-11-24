@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 try:
     from project.agents.db_agent import DBAgent
     from project.agents.help_agent import HelpAgent
-    from project.agents.llm_client import LLMClient
+    from project.agents.llm_client import LLMClient, resolve_runtime_llm_client
     from project.agents.pos_agent import POSAgent
     from project.agents.state import (
         GraphState,
@@ -1252,6 +1252,35 @@ class ZentioOrchestrator:
             {**state, "status": status, "pending_approval_id": pending_approval_id}
         )
 
+        live_msg = next(
+            (
+                m
+                for m in reversed(messages)
+                if m.sender in _SPECIALIST_AGENTS and getattr(m, "active_key_slot", "none") != "none"
+            ),
+            last_agent_msg,
+        )
+        active_key_slot = str(
+            final_response.get("active_key_slot")
+            or (getattr(live_msg, "active_key_slot", None) if live_msg else None)
+            or "none"
+        )
+        llm_provider = str(
+            final_response.get("llm_provider")
+            or (getattr(live_msg, "llm_provider", None) if live_msg else None)
+            or "rule_fallback"
+        )
+        llm_model = str(
+            final_response.get("llm_model")
+            or (getattr(live_msg, "llm_model", None) if live_msg else None)
+            or "deterministic-rules"
+        )
+        failover_attempts = list(
+            final_response.get("failover_attempts")
+            or (getattr(live_msg, "failover_attempts", None) if live_msg else None)
+            or []
+        )
+
         return {
             "case_id": state["case_id"],
             "tenant_id": state["tenant_id"],
@@ -1266,6 +1295,10 @@ class ZentioOrchestrator:
             "step_count": int(state.get("step_count") or 0),
             "max_steps": int(state.get("max_steps") or self.max_steps),
             "fallback_used": bool(state.get("fallback_used", False)),
+            "active_key_slot": active_key_slot,
+            "llm_provider": llm_provider,
+            "llm_model": llm_model,
+            "failover_attempts": failover_attempts,
             "routing_path": routing_path,
             "agents_involved": agents_involved,
             "execution_result": shared.get("execution_result"),
@@ -1308,8 +1341,9 @@ class ZentioOrchestrator:
 
         await self._persist_case_state(db, init_state, status_override="ACTIVE")
 
+        resolved_llm = resolve_runtime_llm_client(llm_client, settings=settings)
         tok_db = _RUNTIME_DB.set(db)
-        tok_llm = _RUNTIME_LLM.set(llm_client)
+        tok_llm = _RUNTIME_LLM.set(resolved_llm)
         tok_to = _RUNTIME_TIMEOUT.set(
             float(step_timeout_sec) if step_timeout_sec is not None else self.step_timeout_sec
         )

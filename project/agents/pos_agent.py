@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
-    from project.agents.llm_client import LLMCallError, LLMClient
+    from project.agents.llm_client import LLMCallError, LLMClient, _emit_runtime_log
     from project.agents.state import GraphState
     from project.agents.trace_logger import TraceLogger, get_trace_logger
     from project.config import get_settings
@@ -826,6 +826,10 @@ class POSAgent:
         fallback_used = False
         error_text: Optional[str] = None
         model_name = "rule_fallback"
+        active_key_slot = "none"
+        llm_provider = "rule_fallback"
+        llm_model = "deterministic-rules"
+        failover_attempts: list[dict[str, Any]] = []
         prompt_tokens = 0
         completion_tokens = 0
         cost_usd = 0.0
@@ -854,13 +858,18 @@ class POSAgent:
                 if synth.recommendations:
                     payload["recommendations"] = synth.recommendations
                 confidence = synth.confidence
-                model_name = llm_resp.model or llm_client.model
+                model_name = llm_resp.model or getattr(llm_client, "model", "llm")
+                active_key_slot = getattr(llm_resp, "active_key_slot", "key_1") or "key_1"
+                llm_provider = getattr(llm_resp, "llm_provider", "openai") or "openai"
+                llm_model = getattr(llm_resp, "llm_model", model_name) or model_name
+                failover_attempts = list(getattr(llm_resp, "failover_attempts", []) or [])
                 prompt_tokens = llm_resp.prompt_tokens
                 completion_tokens = llm_resp.completion_tokens
                 cost_usd = llm_resp.cost_usd
             except LLMCallError as exc:
                 fallback_used = True
                 error_text = exc.last_error
+                failover_attempts = list(getattr(exc, "failover_attempts", []) or [])
             except Exception as exc:  # noqa: BLE001
                 fallback_used = True
                 error_text = f"{type(exc).__name__}: {exc}"
@@ -868,6 +877,10 @@ class POSAgent:
             fallback_used = True
 
         payload["fallback_used"] = fallback_used
+        payload["active_key_slot"] = active_key_slot
+        payload["llm_provider"] = llm_provider
+        payload["llm_model"] = llm_model
+        payload["failover_attempts"] = failover_attempts
         latency_ms = (time.perf_counter() - start_time) * 1000.0
         receiver = "db_agent" if outcome["current_agent"] == "db_agent" else "orchestrator"
 
@@ -880,17 +893,30 @@ class POSAgent:
             evidence=outcome["evidence"],
             confidence=confidence,
             requires_approval=outcome["requires_approval"],
+            active_key_slot=active_key_slot,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            failover_attempts=failover_attempts,
         )
         self.trace_logger.log_agent_message(
             msg,
             action_or_tool=outcome["action_or_tool"],
             model=model_name,
+            active_key_slot=active_key_slot,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            failover_attempts=failover_attempts,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             cost_usd=cost_usd,
             latency_ms=latency_ms,
             fallback_used=fallback_used,
             error=error_text,
+        )
+        _emit_runtime_log(
+            f"[AGENT RUN] case_id={case_id} agent=pos_agent intent={outcome['intent'].value} "
+            f"slot={active_key_slot} api_provider={llm_provider} model={llm_model} "
+            f"fallback_used={fallback_used} latency_ms={latency_ms:.2f}"
         )
 
         context_updates = dict(outcome["context_updates"])
