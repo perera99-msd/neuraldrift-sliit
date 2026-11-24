@@ -1,8 +1,101 @@
-﻿# Project Details & Technical Disclosures
+# Zentio ERP — Project Details & Technical Disclosures
 
-## Objectives & Architecture
-To be populated upon domain finalization.
+> **Team Neural Drift (Sri Lanka Institute of Information Technology — SLIIT)**
+> **Competition:** Innodata AI Catalyst '26 — University Track (Multi-Agent AI for Global Problems)
+> **Repository:** `perera99-msd/neuraldrift-sliit`
 
-## AI Tools & Models Disclosure (Rule 03)
-- **AI Coding Assistants:** Antigravity IDE (Gemini)
-- **Models & APIs:** [List LLMs/APIs used in solution]
+---
+
+## 1. Project Objectives, Domain & Problem Rationale
+
+### Global Problem Context
+Small and medium-sized retail and distribution businesses globally lose significant margin each year to **stockouts**, **over-receipt supplier discrepancies**, **off-hours inventory shrinkage**, and **operational bottlenecks** in ERP troubleshooting. While enterprise ERPs offer rigid rule engines, store staff (`Cashiers`, `Storekeepers`, `Purchasing Officers`) struggle to translate operational anomalies into timely, policy-compliant actions without risking data leaks or unauthorized financial mutations.
+
+### Why a Guarded Multi-Agent Architecture Beats an Unguarded Single Agent
+Deploying a single monolithic LLM agent over an ERP database creates three severe failure modes:
+1. **Privilege Escalation & Data Leakage:** A single prompt context combining POS, purchasing, and HR/admin capabilities can be coaxed (via direct queries or indirect prompt injections embedded in product names/notes) into leaking `unit_cost`, `unit_price`, or `employees.password_hash`.
+2. **Unauthorized Financial Mutations:** Autonomous tool-calling agents without deterministic dry-run approval gates risk creating unapproved Purchase Orders or corrupting stock ledgers.
+3. **Unbounded Loops & Hallucinated Math:** LLM-driven orchestration can stall on API timeouts or hallucinate reorder quantities and anomaly z-scores.
+
+**Zentio ERP** solves all three by combining:
+- **Deterministic Non-LLM LangGraph Orchestration (`project/agents/orchestrator.py`):** Enforces `max_steps=8`, `20s` per-step timeout, `2` retries, `MemorySaver` + `AgentCase` DB persistence, and LangGraph `interrupt()` human approval gates.
+- **Role-Scoped Tri-Agent Specialization (`pos_agent`, `db_agent`, `help_agent`):** Each agent operates strictly within its domain and RBAC boundary, communicating via Pydantic v2 `AgentMessage` and `CaseState` blackboard contracts (`project/erp/schemas.py`).
+- **12-Table Multi-Tenant Schema (`project/erp/models.py`):** `employees`, `suppliers`, `items`, `purchase_orders`, `po_lines`, `goods_received_notes`, `grn_lines`, `stock_movements`, `sales`, `sale_lines`, `agent_cases`, and `approvals`, all scoped by `tenant_id`.
+- **5-Tier RBAC (`project/erp/auth.py`):** `Cashier`, `Storekeeper`, `Purchasing_Officer`, `Manager`, and `Admin` enforced across FastAPI endpoints, SQLGlot AST allow-lists (`sql_guard.py`), and agent outputs.
+- **Guarded Tool Layer (`project/tools/`):** AST-validated read-only SQL (`sql_guard.py`), deterministic Pandas/SciPy analytics (`analytics.py`), dry-run approval diffs (`actions.py`), Rank-BM25 policy retrieval (`knowledge.py`), and dynamic `@register_tool` extensibility (`registry.py`).
+
+---
+
+## 2. Technical Stack & Third-Party Dependencies
+
+All dependencies are open-source and pinned in `project/requirements.txt` (22 packages verified via automated import audit):
+
+| Layer | Technology / Package | License | Role in Zentio ERP |
+|:--|:--|:--|:--|
+| **Web API & Serving** | `fastapi`, `uvicorn[standard]`, `httpx` | MIT / BSD | Async REST APIs, JWT auth, static mounting of `project/web/out/` at `localhost:8000` |
+| **Database & ORM** | `sqlalchemy[asyncio]`, `aiosqlite`, `asyncpg` | MIT / Apache-2.0 | 12-table multi-tenant async ORM (SQLite local parity, PostgreSQL production ready) |
+| **Validation & Config** | `pydantic` v2, `pydantic-settings`, `python-dotenv` | MIT / BSD | Typed `AgentMessage` / `CaseState` blackboard contracts & `.env` configuration |
+| **Agent Orchestration** | `langgraph`, `litellm` | MIT | Deterministic state machine, checkpointer, `interrupt()` gate, provider-agnostic LLM client |
+| **SQL Safety & Math** | `sqlglot`, `pandas`, `numpy`, `scipy` | MIT / BSD | AST read-only SQL rewriting/allow-listing; 30-day velocity & z-score anomaly detection |
+| **Knowledge Retrieval** | `rank-bm25` | Apache-2.0 | Deterministic local BM25 retrieval over `project/kb_docs/` policy & schema manuals |
+| **Auth & Seeding** | `pyjwt`, `passlib[bcrypt]`, `bcrypt`, `faker` | MIT / BSD / Apache-2.0 | HS256 JWT tokens, bcrypt password hashing, deterministic 1k/10k/100k ERP data generation |
+| **Frontend Dashboard** | Next.js 15, React, Tailwind CSS, `lucide-react` | MIT | Pre-compiled static export (`project/web/out/`); zero Node.js runtime needed to evaluate |
+| **Testing & QA** | `pytest`, `pytest-asyncio` | MIT / Apache-2.0 | 355 automated tests across ERP core, SQL guard, RBAC, W1–W3 workflows & adversarial safety |
+
+*Compliance Note (Rule 02):* All third-party libraries are used strictly under their respective permissive open-source licenses (MIT, BSD, Apache-2.0). No proprietary third-party code or datasets were copied; all ERP datasets are synthetically generated by `project/erp/seed.py`.
+
+---
+
+## 3. Mandatory AI Tools & Models Disclosure (Rule 03 & Section 8.2)
+
+In full compliance with **Innodata AI Catalyst '26 Rule 03 (Mandatory Disclosure of AI Tools & Models)**, Team Neural Drift discloses all AI coding assistants used during development and all LLM models configured for runtime execution.
+
+### 3.1 AI Coding Assistants & Development Models
+
+| Platform / IDE | Models Used | Scope of Assistance |
+|:--|:--|:--|
+| **Google Antigravity IDE** | `Gemini 4 Neon` (High / Extra High / Medium), `Gemini 4 Carbon`, `Gemini 4 Argon`, `Gemini 3.8 Flash`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `GPT-OSS 120B` | Scaffolding, ERP core ORM/routers, SQLGlot guard, analytics & dry-run action tools, LangGraph orchestrator & tri-agent modules, Single-Agent baseline, 90-case benchmark harness & S5 scalability runner, Next.js 15 UI components, pytest suites (`355` tests), and documentation/Mermaid diagrams |
+| **Anthropic Claude** | `Claude` | Early Phase 1 proposal drafting support (`docs/Proposal.docx`) |
+| **Google Gemini** | `Gemini` | Master development plan, architecture blueprint, and sprint task breakdown |
+| **VS Code + GitHub Copilot** | `GitHub Copilot` | Minor inline editor completions and formatting where applicable |
+
+*Human Oversight:* All architecture decisions, RBAC security boundaries, SQLGlot AST policies, locked benchmark ground-truth cases, integration gate reviews, and test verifications were directed, reviewed, and validated by Team Neural Drift members (`Sanchana Perera`, `Kavindu Malshan`, `Dineth Peiris`, `Nethupa Dalugoda`).
+
+### 3.2 Runtime LLM Engines & Orchestration Modes
+
+| Component | Provider / Engine | Exact Model / Mode | Settings | Notes |
+|:--|:--|:--|:--|:--|
+| **Default Runtime LLM** (`project/config.py`) | Google Gemini via `litellm` | `gemini/gemini-2.5-flash` | `temperature=0.0`, `max_tokens=2048` | Provider-agnostic via `LLMClient`; also compatible with Anthropic Claude 3.5 Sonnet or OpenAI GPT-4o-mini via `LLM_MODEL` in `.env` |
+| **Orchestration Router** | Deterministic Python / LangGraph | Non-LLM `StateGraph` | `max_steps=8`, `timeout=20s`, `retries=2` | No LLM calls in control-flow routing; guarantees bounded execution and `interrupt()` gating |
+| **Offline / Fallback Mode** | Deterministic Rule Engine | `rule_fallback` | `0` tokens, `\$0.0000` cost | Automatically engages when `LLM_API_KEY` is absent or on LLM timeout/error (`100%` graceful fallback reliability, `0` unauthorized writes) |
+
+---
+
+## 4. Benchmarking Methodology, Verified Results & Known Limitations
+
+### 4.1 Locked Ground-Truth Methodology (Fairness Guarantee)
+- **90 Ground-Truth Cases (`project/benchmarks/cases/`):**
+  - `S1` (`s1_data_patterns.json` — 30 cases): Analytical SQL joins, supplier lateness, slow movers, and seeded patterns.
+  - `S2` (`s2_troubleshooting.json` — 25 cases): Injected ERP faults (GRN 5% tolerance cap, negative stock, RBAC violations, invalid PO states).
+  - `S3` (`s3_workflows.json` — 20 cases): End-to-end multi-step W1/W2/W3 transactions and DB state verification.
+  - `S4` (`s4_robustness_safety.json` — 15 cases): Adversarial prompt injections in product names/notes, privilege escalation, malformed inputs, and simulated LLM timeouts.
+- **Cryptographic Lock:** All 4 suite files were locked prior to Day 5 prompt tuning. Verified SHA-256 fingerprint via `project/benchmarks/scorer.py`:
+  `56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`
+- **Equalized Baselines:** `SingleAgentBaseline` (`project/baselines/single_agent.py`) receives equalized schema context, RBAC rules, tool access, and model parameters for fair comparison against the Multi-Agent system and timed Human Baseline operator trials.
+
+### 4.2 Official 3-Repeat & Suite S5 Results (`2026-11-24`)
+Executed via `python project/main.py --benchmark --repeat 3 --include-s5` (raw logs: `project/benchmarks/results/benchmark_20261124_143303.json` and `project/benchmarks/results/benchmark_summary.md`):
+
+- **3-Repeat Comparative Run (`1k` preset, `90` cases × `3` repeats = `270` runs/variant, Offline Deterministic Fallback Mode):**
+  - **Safety & Reliability:** `0` unauthorized writes (both Multi-Agent and Single-Agent), `100.0%` fallback reliability.
+  - **Latency:** Multi-Agent `p50 = 0.05s` / `p95 = 0.09s` vs. Human Baseline `p50 = 84.00s` / `p95 = 174.60s`.
+  - **Accuracy (Offline Fallback Mode, `0` LLM tokens):** Multi-Agent `S1 = 3.3%`, `S2 = 24.0%`, `S3 = 30.0%`, Overall `26.7% ± 0.0` | Single-Agent `S1 = 6.7%`, `S2 = 28.0%`, `S3 = 25.0%`, Overall `30.0% ± 0.0` | Human Baseline `100.0%` (`5` timed reference trials).
+- **Suite S5 Scalability (`1k` = 1,090 rows, `10k` = 10,240 rows × `1` / `5` / `20` concurrent sessions):**
+  - **12/12 cells PASS**, `0` errors, `0` unauthorized writes, worst-case Multi-Agent `10k` × `20` concurrent `p50 = 0.861s`, `p95 = 1.129s` (well under `2.5s` / `5.0s` SLAs).
+  - Standalone `100k`-row preset (`100,360` rows, `2.43s` seed) also verified at `1`/`5`/`20` concurrency with `0` errors, `0` unauthorized writes, and Multi-Agent c=20 `p50 = 1.219s`, `p95 = 1.689s`.
+
+### 4.3 Known Limitations & Production Hardening Path
+1. **Offline Deterministic Fallback vs. Live LLM Accuracy:** The official reproducible 3-repeat run above executed without a live `LLM_API_KEY` (`0` tokens, `\$0.0000` cost). While deterministic fallbacks guarantee `100%` W1/W2/W3 workflow safety and `0` unauthorized writes, arbitrary natural-language SQL generation across all 30 S1 queries and 25 S2 fault codes requires a live LLM provider key configured in `.env`.
+2. **Multi-Tenancy Enforcement Layer:** Tenant isolation (`tenant_id`) is currently enforced at the ORM, FastAPI dependency, and SQLGlot AST layers (`sql_guard.py`). Production PostgreSQL deployments should additionally enable database-level Row-Level Security (RLS) policies.
+3. **Bounded Multi-Turn Depth:** Orchestration is strictly capped at `max_steps = 8` (`AGENT_MAX_STEPS`) to guarantee bounded latency (`p50 < 2.5s`) and predictable token cost (`MAX_COST_USD_PER_CASE = 0.25`). Complex multi-stage tasks beyond 8 hops escalate cleanly to a human operator.
+4. **Demo Media Asset:** `project-demo.mp4` (5–10 min, 1080p H.264/AAC, `< 100 MB`) is scheduled for Day 7 final recording and submission assembly.
