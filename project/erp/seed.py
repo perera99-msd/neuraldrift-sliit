@@ -9,7 +9,7 @@ import random
 from typing import Any
 
 from faker import Faker
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
@@ -771,6 +771,30 @@ async def seed_database(
     await _insert_in_chunks(session, Sale, sale_rows)
     await _insert_in_chunks(session, SaleLine, sale_line_rows)
     await _insert_in_chunks(session, StockMovement, movement_rows)
+
+    # Synchronize PostgreSQL SERIAL sequences after explicit primary-key seeding
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        for tbl in (
+            "employees",
+            "suppliers",
+            "items",
+            "purchase_orders",
+            "po_lines",
+            "goods_received_notes",
+            "grn_lines",
+            "sales",
+            "sale_lines",
+            "stock_movements",
+        ):
+            await session.execute(
+                text(
+                    f"SELECT setval(pg_get_serial_sequence('{tbl}', 'id'), "
+                    f"COALESCE((SELECT MAX(id) FROM {tbl}), 1), "
+                    f"(SELECT MAX(id) FROM {tbl}) IS NOT NULL)"
+                )
+            )
+
     await session.commit()
 
     counts = {

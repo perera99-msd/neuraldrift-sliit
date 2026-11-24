@@ -16,7 +16,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
-    from project.agents.llm_client import LLMCallError, LLMClient
+    from project.agents.llm_client import LLMCallError, LLMClient, resolve_runtime_llm_client
     from project.agents.orchestrator import ZentioOrchestrator, run_orchestrator
     from project.agents.trace_logger import TraceLogger
     from project.baselines.single_agent import run_single_agent
@@ -306,7 +306,7 @@ class BenchmarkRunner:
         self.repeats = max(1, int(repeats))
         self.variants = list(variants)
         self.results_dir = results_dir or RESULTS_DIR
-        self.llm_client = llm_client
+        self.llm_client = resolve_runtime_llm_client(llm_client)
 
     def load_and_select_cases(
         self,

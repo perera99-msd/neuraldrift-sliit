@@ -5,7 +5,94 @@ export type Role =
   | "Manager"
   | "Admin";
 
-export type TabId = "pos" | "approvals" | "chat" | "traces";
+export type TabId = "dashboard" | "pos" | "inventory" | "approvals" | "traces";
+
+export interface LlmFailoverAttempt {
+  slot?: string;
+  provider?: string;
+  model?: string;
+  status?: string;
+  reason?: string;
+  [key: string]: unknown;
+}
+
+export interface HealthLlmSlot {
+  slot: string;
+  priority: number;
+  provider: string;
+  model: string;
+  backup_models?: string[];
+  tier?: string;
+  selection_mode?: string;
+  provider_slot_index?: number;
+}
+
+export interface HealthPayload {
+  status: string;
+  service?: string;
+  default_tenant_id?: string;
+  database: {
+    connected: boolean;
+    state?: string;
+    active_tier?: string;
+    failover_used?: boolean;
+    dialect?: string;
+    provider?: string;
+    host?: string;
+    database?: string;
+    latency_ms?: number;
+    version?: string;
+    failover_policy?: string;
+    failover_attempts?: Array<Record<string, unknown>>;
+    error?: string;
+  };
+  llm: {
+    mode: string;
+    configured_key_count: number;
+    max_key_slots: number;
+    selection_strategy?: string;
+    ordered_chain: HealthLlmSlot[];
+    final_fallback?: string;
+  };
+  runtime: {
+    demo_mode: boolean;
+    default_tenant_id?: string;
+    version?: string;
+  };
+}
+
+export interface LlmMeta {
+  active_key_slot: string;
+  llm_provider: string;
+  llm_model: string;
+  failover_attempts: LlmFailoverAttempt[];
+  latency_ms?: number;
+  at: string;
+}
+
+export interface AuthSession {
+  token: string | null;
+  username: string;
+  role: Role;
+  tenantId: string;
+  online: boolean;
+}
+
+export interface PurchaseOrderLine {
+  id?: number;
+  po_id?: number;
+  item_id: number;
+  ordered_qty: number;
+  unit_price?: number;
+}
+
+export interface PurchaseOrderRow {
+  id: number;
+  supplier_id: number;
+  status: string;
+  created_at?: string;
+  lines: PurchaseOrderLine[];
+}
 
 export type AgentTarget = "auto" | "pos_agent" | "db_agent" | "help_agent";
 
@@ -140,6 +227,10 @@ export interface ChatMessage {
   tokens_in?: number;
   tokens_out?: number;
   cost_usd?: number;
+  active_key_slot?: string;
+  llm_provider?: string;
+  llm_model?: string;
+  failover_attempts?: LlmFailoverAttempt[];
 }
 
 export interface AgentChatApiResponse {
@@ -161,6 +252,10 @@ export interface AgentChatApiResponse {
   pending_approval_id?: string | null;
   dry_run_diff?: Record<string, unknown> | null;
   fallback_used: boolean;
+  active_key_slot?: string;
+  llm_provider?: string;
+  llm_model?: string;
+  failover_attempts?: LlmFailoverAttempt[];
   latency_ms: number;
   tokens_in: number;
   tokens_out: number;
@@ -205,4 +300,8 @@ export interface TraceEntry {
   requires_approval: boolean;
   fallback_used: boolean;
   error?: string | null;
+  active_key_slot?: string | null;
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  failover_attempts?: LlmFailoverAttempt[] | null;
 }

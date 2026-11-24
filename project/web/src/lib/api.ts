@@ -3,8 +3,12 @@ import {
   AgentResumeApiResponse,
   AgentTarget,
   ApprovalItem,
+  AuthSession,
   ChatMessage,
   ERPItem,
+  HealthPayload,
+  LlmMeta,
+  PurchaseOrderRow,
   ROLE_DIRECTORY,
   Role,
   TraceEntry,
@@ -432,6 +436,14 @@ export async function sendAgentChat(
       });
       if (resp.ok) {
         const data = (await resp.json()) as AgentChatApiResponse;
+        emitLlmMeta({
+          active_key_slot: data.active_key_slot || "none",
+          llm_provider: data.llm_provider || "rule_fallback",
+          llm_model: data.llm_model || "deterministic-rules",
+          failover_attempts: data.failover_attempts || [],
+          latency_ms: data.latency_ms,
+          at: new Date().toISOString(),
+        });
         return {
           live: true,
           raw: data,
@@ -458,6 +470,10 @@ export async function sendAgentChat(
             tokens_in: data.tokens_in,
             tokens_out: data.tokens_out,
             cost_usd: data.cost_usd,
+            active_key_slot: data.active_key_slot || "none",
+            llm_provider: data.llm_provider || "rule_fallback",
+            llm_model: data.llm_model || "deterministic-rules",
+            failover_attempts: data.failover_attempts || [],
           },
         };
       }
@@ -469,4 +485,204 @@ export async function sendAgentChat(
     live: false,
     reply: buildSimulatedChatReply(text, payload.role, payload.target),
   };
+}
+
+
+// ---------------------------------------------------------------------------
+// SaaS runtime additions: health telemetry, credential login, stock, PO & GRN
+// ---------------------------------------------------------------------------
+
+type LlmMetaListener = (meta: LlmMeta) => void;
+const llmMetaListeners = new Set<LlmMetaListener>();
+
+/** Subscribe to the latest LLM routing metadata (slot/provider/model) emitted by live agent calls. */
+export function subscribeLlmMeta(listener: LlmMetaListener): () => void {
+  llmMetaListeners.add(listener);
+  return () => {
+    llmMetaListeners.delete(listener);
+  };
+}
+
+function emitLlmMeta(meta: LlmMeta): void {
+  llmMetaListeners.forEach((fn) => fn(meta));
+}
+
+export function describeApiError(body: unknown, status: number): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+    const d = detail as Record<string, unknown>;
+    const code = String(d.rbac_code || d.error_code || "ERROR");
+    if (d.message) return `${code}: ${String(d.message)}`;
+    const extra = Object.entries(d)
+      .filter(([k]) => !["error_code", "rbac_code", "message"].includes(k))
+      .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+      .join(", ");
+    return extra ? `${code}: ${extra}` : code;
+  }
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((x) => (x as { msg?: string })?.msg)
+      .filter(Boolean)
+      .join("; ");
+    if (msgs) return msgs;
+  }
+  return `Request failed (HTTP ${status})`;
+}
+
+function normalizeRole(raw: string | undefined, username: string): Role {
+  const cleaned = String(raw || "").replace(/\s+/g, "_");
+  const byRole = ROLE_DIRECTORY.find((r) => r.role.toLowerCase() === cleaned.toLowerCase());
+  if (byRole) return byRole.role;
+  const byUser = ROLE_DIRECTORY.find((r) => r.username === username);
+  return byUser ? byUser.role : "Cashier";
+}
+
+/** Fetch sanitized runtime telemetry (DB state, LLM key chain, demo mode). Never contains secrets. */
+export async function fetchHealth(): Promise<HealthPayload | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const resp = await fetch(apiUrl("/api/health"), { signal: controller.signal });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    return (await resp.json()) as HealthPayload;
+  } catch {
+    return null;
+  }
+}
+
+export async function loginWithCredentials(
+  username: string,
+  password: string
+): Promise<{ ok: boolean; session?: AuthSession; errorMessage?: string; networkError?: boolean }> {
+  try {
+    const resp = await fetch(apiUrl("/api/auth/login"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: username.trim(), password }),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        errorMessage:
+          resp.status === 401
+            ? "Invalid username or password."
+            : describeApiError(body, resp.status),
+      };
+    }
+    return {
+      ok: true,
+      session: {
+        token: body.access_token || null,
+        username: body.username || username.trim(),
+        role: normalizeRole(body.role, body.username || username.trim()),
+        tenantId: body.tenant_id || DEFAULT_TENANT_ID,
+        online: true,
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      networkError: true,
+      errorMessage: "Cannot reach the Zentio API. Check that the server is running.",
+    };
+  }
+}
+
+export async function validateToken(token: string): Promise<boolean> {
+  try {
+    const resp = await fetch(apiUrl("/api/auth/me"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchStockItems(
+  token: string | null,
+  role: Role
+): Promise<{ items: ERPItem[]; live: boolean }> {
+  if (token) {
+    try {
+      const resp = await fetch(apiUrl("/api/stock/items?limit=500"), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.ok) {
+        const rows: ERPItem[] = await resp.json();
+        return { items: rows.map((item) => sanitizeItemForRole(item, role)), live: true };
+      }
+    } catch {
+      // fall through to demo catalog
+    }
+  }
+  return { items: DEMO_ITEMS_RAW.map((item) => sanitizeItemForRole(item, role)), live: false };
+}
+
+export async function fetchPurchaseOrders(
+  token: string | null
+): Promise<{ orders: PurchaseOrderRow[]; live: boolean; forbidden?: boolean }> {
+  if (!token) return { orders: [], live: false };
+  try {
+    const resp = await fetch(apiUrl("/api/po/?limit=200"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.status === 403) return { orders: [], live: true, forbidden: true };
+    if (resp.ok) {
+      const rows = (await resp.json()) as PurchaseOrderRow[];
+      return { orders: rows, live: true };
+    }
+  } catch {
+    // network failure handled below
+  }
+  return { orders: [], live: false };
+}
+
+export async function createGrn(
+  token: string | null,
+  payload: {
+    po_id: number;
+    notes?: string;
+    lines: Array<{ item_id: number; received_qty: number; rejected_qty: number }>;
+  }
+): Promise<{
+  ok: boolean;
+  status: number;
+  data?: Record<string, unknown>;
+  errorMessage?: string;
+  errorDetail?: Record<string, unknown>;
+}> {
+  if (!token) {
+    return { ok: false, status: 0, errorMessage: "Offline mode — start the FastAPI server to record a GRN." };
+  }
+  try {
+    const resp = await fetch(apiUrl("/api/grn/"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        po_id: payload.po_id,
+        notes: payload.notes || null,
+        lines: payload.lines,
+      }),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const detail = (body as { detail?: unknown })?.detail;
+      return {
+        ok: false,
+        status: resp.status,
+        errorMessage: describeApiError(body, resp.status),
+        errorDetail:
+          detail && typeof detail === "object" && !Array.isArray(detail)
+            ? (detail as Record<string, unknown>)
+            : undefined,
+      };
+    }
+    return { ok: true, status: resp.status, data: body as Record<string, unknown> };
+  } catch (err) {
+    return { ok: false, status: 0, errorMessage: String(err) };
+  }
 }

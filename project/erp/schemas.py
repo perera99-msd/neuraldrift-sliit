@@ -43,6 +43,10 @@ class AgentMessage(BaseModel):
     evidence: List[Dict[str, Any]] = Field(default_factory=list)
     confidence: float = Field(ge=0.0, le=1.0)
     requires_approval: bool = False
+    active_key_slot: str = "none"
+    llm_provider: str = "rule_fallback"
+    llm_model: str = "deterministic-rules"
+    failover_attempts: List[Dict[str, Any]] = Field(default_factory=list)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

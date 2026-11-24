@@ -24,10 +24,12 @@ from project.agents.orchestrator import (
 from project.agents.trace_logger import get_trace_logger
 from project.config import get_settings
 from project.erp.database import (
-    create_engine_for_url,
+    build_health_payload,
+    connect_db_with_failover,
     create_session_factory,
     dispose_engine,
-    init_db,
+    format_startup_banner,
+    get_active_engine,
 )
 from project.erp.models import Employee, EmployeeRole
 from project.erp.seed import seed_database
@@ -114,12 +116,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 async def _run_seed(scale: str, reset: bool) -> dict:
     settings = get_settings()
-    eng = create_engine_for_url(settings.DATABASE_URL)
+    db_status = await connect_db_with_failover(
+        settings=settings, init_schema=True, raise_on_db_fail=True
+    )
+    eng = get_active_engine()
     try:
-        await init_db(eng)
+        print(format_startup_banner(build_health_payload(db_status, settings=settings)), flush=True)
         sf = create_session_factory(eng)
         async with sf() as session:
             summary = await seed_database(session, scale=scale, seed=42, reset=reset)
+            await session.commit()
         return summary
     finally:
         await dispose_engine(eng)
@@ -127,10 +133,13 @@ async def _run_seed(scale: str, reset: bool) -> dict:
 
 async def _run_demo(scale: str = "1k") -> None:
     settings = get_settings()
-    eng = create_engine_for_url(settings.DATABASE_URL)
+    db_status = await connect_db_with_failover(
+        settings=settings, init_schema=True, raise_on_db_fail=True
+    )
+    eng = get_active_engine()
     orch = ZentioOrchestrator()
     try:
-        await init_db(eng)
+        print(format_startup_banner(build_health_payload(db_status, settings=settings)), flush=True)
         sf = create_session_factory(eng)
         async with sf() as session:
             seed_info = await seed_database(session, scale=scale, seed=42, reset=False)
