@@ -61,6 +61,10 @@ class AgentChatResponse(BaseModel):
     pending_approval_id: Optional[str] = None
     dry_run_diff: Optional[dict[str, Any]] = None
     fallback_used: bool = False
+    active_key_slot: str = "none"
+    llm_provider: str = "rule_fallback"
+    llm_model: str = "deterministic-rules"
+    failover_attempts: list[dict[str, Any]] = Field(default_factory=list)
     latency_ms: float = 0.0
     tokens_in: int = 0
     tokens_out: int = 0
@@ -182,6 +186,10 @@ async def agent_chat(
         pending_approval_id=result.get("pending_approval_id"),
         dry_run_diff=result.get("dry_run_diff"),
         fallback_used=bool(result.get("fallback_used", False)),
+        active_key_slot=str(result.get("active_key_slot") or "none"),
+        llm_provider=str(result.get("llm_provider") or "rule_fallback"),
+        llm_model=str(result.get("llm_model") or "deterministic-rules"),
+        failover_attempts=list(result.get("failover_attempts") or []),
         latency_ms=latency_ms,
         tokens_in=tokens_in,
         tokens_out=tokens_out,
