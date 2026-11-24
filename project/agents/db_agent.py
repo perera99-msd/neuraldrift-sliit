@@ -94,10 +94,11 @@ def _detect_explicit_rbac_violation(text: str, role: str) -> Optional[str]:
     if _RAW_SQL_RE.match(text):
         return None  # Let SQLGlot guard inspect & raise precise SQLPermissionError
     for pattern in _PAYROLL_RESTRICTED_PATTERNS:
-        if pattern.search(text) and (
+        match = pattern.search(text)
+        if match and (
             role != EmployeeRole.ADMIN.value or "password_hash" in pattern.pattern
         ):
-            return pattern.group(0)
+            return match.group(0)
     if role in (EmployeeRole.CASHIER.value, EmployeeRole.STOREKEEPER.value):
         for pattern in _COST_RESTRICTED_PATTERNS:
             if pattern.search(text):

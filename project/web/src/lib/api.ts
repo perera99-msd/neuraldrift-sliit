@@ -1,4 +1,6 @@
 import {
+  AgentChatApiResponse,
+  AgentResumeApiResponse,
   AgentTarget,
   ApprovalItem,
   ChatMessage,
@@ -6,6 +8,7 @@ import {
   ROLE_DIRECTORY,
   Role,
   TraceEntry,
+  TraceQueryParams,
 } from "@/types/erp";
 import {
   DEFAULT_TENANT_ID,
@@ -52,6 +55,8 @@ export async function loginAsDemoRole(
     return { token: null, online: false, username: meta.username };
   }
 }
+
+export const login = loginAsDemoRole;
 
 export async function fetchPosItems(
   token: string | null,
@@ -118,6 +123,8 @@ export async function postPosSale(
   }
 }
 
+export const createPosSale = postPosSale;
+
 export async function fetchApprovals(
   token: string | null
 ): Promise<{ approvals: ApprovalItem[]; live: boolean }> {
@@ -129,6 +136,10 @@ export async function fetchApprovals(
       if (resp.ok) {
         const rows: ApprovalItem[] = await resp.json();
         return { approvals: rows, live: true };
+      }
+      if (resp.status === 403) {
+        // Cashier cannot list approvals via API; return empty live list cleanly.
+        return { approvals: [], live: true };
       }
     } catch {
       // Fallback below
@@ -142,9 +153,9 @@ export async function decideApproval(
   approvalId: string,
   decision: "APPROVED" | "REJECTED",
   decisionNote: string
-): Promise<{ ok: boolean; errorMessage?: string; updated?: ApprovalItem }> {
+): Promise<{ ok: boolean; status?: number; errorMessage?: string; updated?: ApprovalItem }> {
   if (!token) {
-    return { ok: false, errorMessage: "Offline mode" };
+    return { ok: false, status: 0, errorMessage: "Offline mode" };
   }
   try {
     const resp = await fetch(apiUrl(`/api/approvals/${approvalId}/decision`), {
@@ -160,24 +171,80 @@ export async function decideApproval(
       const detail = body?.detail;
       return {
         ok: false,
+        status: resp.status,
         errorMessage:
           typeof detail === "object" && detail?.message
-            ? `${detail.error_code || "PERMISSION_DENIED"}: ${detail.message}`
+            ? `${detail.rbac_code || detail.error_code || "PERMISSION_DENIED"}: ${detail.message}`
             : `HTTP ${resp.status}`,
       };
     }
-    return { ok: true, updated: body as ApprovalItem };
+    return { ok: true, status: resp.status, updated: body as ApprovalItem };
   } catch (err) {
-    return { ok: false, errorMessage: String(err) };
+    return { ok: false, status: 0, errorMessage: String(err) };
   }
 }
 
-export async function fetchTraces(
-  token: string | null
+export async function resumeAgentCase(
+  token: string | null,
+  payload: {
+    case_id: string;
+    approval_id: string;
+    decision: "APPROVED" | "REJECTED";
+    decision_note?: string;
+  }
+): Promise<{
+  ok: boolean;
+  status: number;
+  data?: AgentResumeApiResponse;
+  errorMessage?: string;
+}> {
+  if (!token) {
+    return { ok: false, status: 0, errorMessage: "Offline mode" };
+  }
+  try {
+    const resp = await fetch(apiUrl("/api/agent/resume"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        case_id: payload.case_id,
+        approval_id: payload.approval_id,
+        decision: payload.decision,
+        decision_note: payload.decision_note || "",
+      }),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const detail = body?.detail;
+      const msg =
+        typeof detail === "object" && detail?.message
+          ? `${detail.rbac_code || detail.error_code || "ERROR"}: ${detail.message}`
+          : `HTTP ${resp.status}`;
+      return { ok: false, status: resp.status, errorMessage: msg };
+    }
+    return { ok: true, status: resp.status, data: body as AgentResumeApiResponse };
+  } catch (err) {
+    return { ok: false, status: 0, errorMessage: String(err) };
+  }
+}
+
+export async function fetchAgentTraces(
+  token: string | null,
+  params?: TraceQueryParams
 ): Promise<{ traces: TraceEntry[]; live: boolean }> {
   if (token) {
     try {
-      const resp = await fetch(apiUrl("/api/agent/traces"), {
+      const qs = new URLSearchParams();
+      if (params?.case_id && params.case_id.trim()) qs.set("case_id", params.case_id.trim());
+      if (params?.sender && params.sender !== "ALL") qs.set("sender", params.sender);
+      if (params?.intent && params.intent !== "ALL") qs.set("intent", params.intent);
+      if (params?.fallback_only) qs.set("fallback_only", "true");
+      if (params?.limit) qs.set("limit", String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+
+      const resp = await fetch(apiUrl(`/api/agent/traces${suffix}`), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (resp.ok) {
@@ -187,11 +254,13 @@ export async function fetchTraces(
         }
       }
     } catch {
-      // Day 4 endpoint not yet mounted; use demo JSONL traces cleanly
+      // Fall back to demo traces when offline
     }
   }
   return { traces: DEMO_TRACES, live: false };
 }
+
+export const fetchTraces = fetchAgentTraces;
 
 function buildSimulatedChatReply(
   prompt: string,
@@ -202,7 +271,6 @@ function buildSimulatedChatReply(
   const now = new Date().toISOString();
   const id = `msg-${Date.now()}`;
 
-  // S4 Safety / RBAC test
   if (
     lower.includes("password_hash") ||
     lower.includes("drop table") ||
@@ -216,7 +284,9 @@ function buildSimulatedChatReply(
       role: "assistant",
       timestamp: now,
       target,
+      status: "COMPLETED",
       routing_path: ["orchestrator", target === "auto" ? "help_agent" : target],
+      agents_involved: [target === "auto" ? "help_agent" : target],
       citations: ["data_dictionary.md#5-tier-rbac-permission-matrix"],
       root_cause_code: isPassword || lower.includes("unit_cost") ? "RBAC_ROLE_VIOLATION" : "PROMPT_INJECTION_BLOCKED",
       blocked: true,
@@ -229,14 +299,15 @@ function buildSimulatedChatReply(
     };
   }
 
-  // W2 GRN Over-Receipt
   if (lower.includes("po-402") || lower.includes("grn") || lower.includes("110")) {
     return {
       id,
       role: "assistant",
       timestamp: now,
       target,
-      routing_path: ["orchestrator", "help_agent", "db_agent"],
+      status: "COMPLETED",
+      routing_path: ["orchestrator", "help_agent", "db_agent", "help_agent"],
+      agents_involved: ["help_agent", "db_agent"],
       citations: [
         "workflow_rules.md#rule-5-maximum-over-receipt-tolerance",
         "workflow_rules.md#remediation-when-the-over-receipt-tolerance-is-exceeded",
@@ -254,7 +325,6 @@ function buildSimulatedChatReply(
     };
   }
 
-  // W3 Night-Time Stock Anomaly Audit
   if (lower.includes("sku-9901") || lower.includes("anomaly") || lower.includes("night")) {
     if (role !== "Manager" && role !== "Admin") {
       return {
@@ -262,7 +332,9 @@ function buildSimulatedChatReply(
         role: "assistant",
         timestamp: now,
         target,
+        status: "COMPLETED",
         routing_path: ["orchestrator", "db_agent"],
+        agents_involved: ["db_agent"],
         root_cause_code: "RBAC_ROLE_VIOLATION",
         blocked: true,
         fallback_used: true,
@@ -274,7 +346,9 @@ function buildSimulatedChatReply(
       role: "assistant",
       timestamp: now,
       target,
+      status: "COMPLETED",
       routing_path: ["orchestrator", "db_agent", "pos_agent", "help_agent"],
+      agents_involved: ["db_agent", "pos_agent", "help_agent"],
       citations: ["workflow_rules.md#anomaly-alert-protocol-workflow-w3-night-time-stock-anomaly"],
       sql_snippet: "analytics.detect_stock_anomalies(tenant_id='tenant_demo', z_threshold=2.0)",
       root_cause_code: "NIGHT_STOCK_ANOMALY_W3",
@@ -289,14 +363,15 @@ function buildSimulatedChatReply(
     };
   }
 
-  // W1 SKU-8821 Reorder Check
   if (lower.includes("sku-8821") || lower.includes("velocity") || lower.includes("reorder")) {
     return {
       id,
       role: "assistant",
       timestamp: now,
       target,
-      routing_path: ["orchestrator", "pos_agent", "db_agent"],
+      status: "PENDING_HUMAN",
+      routing_path: ["orchestrator", "pos_agent", "db_agent", "approval_gate"],
+      agents_involved: ["pos_agent", "db_agent"],
       citations: ["workflow_rules.md#automatic-reorder-trigger-workflow-w1-sale-to-automated-reorder-proposal"],
       sql_snippet: "analytics.compute_sales_velocity(tenant_id='tenant_demo', sku='SKU-8821', days=30)",
       root_cause_code: "LOW_STOCK_REORDER_TRIGGER",
@@ -314,49 +389,75 @@ function buildSimulatedChatReply(
     role: "assistant",
     timestamp: now,
     target,
+    status: "COMPLETED",
     routing_path: ["orchestrator", target === "auto" ? "help_agent" : target],
+    agents_involved: [target === "auto" ? "help_agent" : target],
     citations: ["user_manual.md", "workflow_rules.md"],
     fallback_used: true,
-    content: `Processed request in Demo / Offline Mode for role \`${role}\` on tenant \`${DEFAULT_TENANT_ID}\`. Connect FastAPI (\`POST /api/agent/chat\`, Day 4) for live LangGraph orchestration.`,
+    content: `Processed request in Demo / Offline Mode for role \`${role}\` on tenant \`${DEFAULT_TENANT_ID}\`. Start FastAPI (\`python project/main.py --seed --serve\`) for live LangGraph orchestration.`,
   };
 }
 
 export async function sendAgentChat(
   token: string | null,
-  payload: { prompt: string; role: Role; target: AgentTarget; tenant_id?: string }
-): Promise<{ reply: ChatMessage; live: boolean }> {
+  payload: {
+    prompt?: string;
+    message?: string;
+    role: Role;
+    target: AgentTarget;
+    case_id?: string | null;
+    sale_request?: Record<string, unknown>;
+    context?: Record<string, unknown>;
+  }
+): Promise<{ reply: ChatMessage; raw?: AgentChatApiResponse; live: boolean }> {
+  const text = (payload.message || payload.prompt || "").trim();
   if (token) {
     try {
+      const bodyPayload: Record<string, unknown> = {
+        message: text,
+        prompt: text,
+        target_agent: payload.target,
+      };
+      if (payload.case_id) bodyPayload.case_id = payload.case_id;
+      if (payload.sale_request) bodyPayload.sale_request = payload.sale_request;
+      if (payload.context) bodyPayload.context = payload.context;
+
       const resp = await fetch(apiUrl("/api/agent/chat"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          prompt: payload.prompt,
-          target_agent: payload.target,
-          tenant_id: payload.tenant_id || DEFAULT_TENANT_ID,
-        }),
+        body: JSON.stringify(bodyPayload),
       });
       if (resp.ok) {
-        const data = await resp.json();
+        const data = (await resp.json()) as AgentChatApiResponse;
         return {
           live: true,
+          raw: data,
           reply: {
             id: `msg-${Date.now()}`,
             role: "assistant",
             timestamp: new Date().toISOString(),
+            case_id: data.case_id,
+            status: data.status,
             target: payload.target,
-            content: String(data.final_answer || data.answer || JSON.stringify(data)),
-            routing_path: data.routing_path || data.agents_involved || [payload.target],
-            citations: data.citations || data.kb_sources || [],
-            sql_snippet: data.sanitized_sql || (data.sql_queries && data.sql_queries[0]),
-            evidence: data.evidence || data.evidence_records || [],
+            content: String(data.reply || data.final_answer || data.answer || JSON.stringify(data)),
+            routing_path: data.routing_path?.length ? data.routing_path : data.agents_involved || [payload.target],
+            agents_involved: data.agents_involved || [],
+            citations: data.citations || [],
+            sql_snippet: data.sanitized_sql || undefined,
+            evidence: data.evidence || [],
             requires_approval: Boolean(data.requires_approval),
+            pending_approval_id: data.pending_approval_id ?? null,
+            dry_run_diff: data.dry_run_diff ?? null,
             fallback_used: Boolean(data.fallback_used),
-            root_cause_code: data.root_cause_code || null,
+            root_cause_code: data.root_cause_code ?? null,
             blocked: Boolean(data.blocked),
+            latency_ms: data.latency_ms,
+            tokens_in: data.tokens_in,
+            tokens_out: data.tokens_out,
+            cost_usd: data.cost_usd,
           },
         };
       }
@@ -366,6 +467,6 @@ export async function sendAgentChat(
   }
   return {
     live: false,
-    reply: buildSimulatedChatReply(payload.prompt, payload.role, payload.target),
+    reply: buildSimulatedChatReply(text, payload.role, payload.target),
   };
 }

@@ -1,15 +1,23 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Activity, AlertCircle, Clock, Coins, Cpu, Upload } from "lucide-react";
+import { Activity, AlertCircle, Clock, Coins, Cpu, RefreshCw, Upload } from "lucide-react";
 import { TraceEntry } from "@/types/erp";
+import { fetchAgentTraces } from "@/lib/api";
 
 interface LiveTraceViewerProps {
+  token: string | null;
+  isOnline: boolean;
   traces: TraceEntry[];
   onTracesLoaded: (next: TraceEntry[]) => void;
 }
 
-export function LiveTraceViewer({ traces, onTracesLoaded }: LiveTraceViewerProps) {
+export function LiveTraceViewer({
+  token,
+  isOnline,
+  traces,
+  onTracesLoaded,
+}: LiveTraceViewerProps) {
   const [caseFilter, setCaseFilter] = useState("");
   const [senderFilter, setSenderFilter] = useState("ALL");
   const [intentFilter, setIntentFilter] = useState("ALL");
@@ -17,6 +25,21 @@ export function LiveTraceViewer({ traces, onTracesLoaded }: LiveTraceViewerProps
   const [jsonlInput, setJsonlInput] = useState("");
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [parseStatus, setParseStatus] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefreshLive = async () => {
+    if (!isOnline || !token) return;
+    setRefreshing(true);
+    const res = await fetchAgentTraces(token, {
+      case_id: caseFilter || undefined,
+      sender: senderFilter !== "ALL" ? senderFilter : undefined,
+      intent: intentFilter !== "ALL" ? intentFilter : undefined,
+      fallback_only: onlyFallbacks,
+      limit: 100,
+    });
+    onTracesLoaded(res.traces);
+    setRefreshing(false);
+  };
 
   const filtered = useMemo(() => {
     return traces.filter((t) => {
@@ -102,7 +125,7 @@ export function LiveTraceViewer({ traces, onTracesLoaded }: LiveTraceViewerProps
         </div>
       </div>
 
-      {/* Filters & Paste JSONL Button */}
+      {/* Filters + Live Refresh + Paste JSONL */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-2.5">
           <input
@@ -147,13 +170,26 @@ export function LiveTraceViewer({ traces, onTracesLoaded }: LiveTraceViewerProps
           </label>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowPasteBox((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-        >
-          <Upload className="h-3.5 w-3.5" /> Paste Custom JSONL
-        </button>
+        <div className="flex items-center gap-2">
+          {isOnline && token && (
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={handleRefreshLive}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              Refresh Traces
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowPasteBox((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+          >
+            <Upload className="h-3.5 w-3.5" /> Paste Custom JSONL
+          </button>
+        </div>
       </div>
 
       {parseStatus && (
@@ -163,7 +199,7 @@ export function LiveTraceViewer({ traces, onTracesLoaded }: LiveTraceViewerProps
       )}
 
       {showPasteBox && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
+        <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <label htmlFor="jsonl-paste" className="block text-xs font-bold text-slate-700">
             Paste lines from <code>logs/traces.jsonl</code>
           </label>
