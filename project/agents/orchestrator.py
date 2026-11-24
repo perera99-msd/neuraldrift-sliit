@@ -259,7 +259,9 @@ class ZentioOrchestrator:
         stripped = query.strip()
         q_lower = stripped.lower()
 
-        if _RAW_SQL_RE.match(stripped):
+        if _RAW_SQL_RE.match(stripped) or (
+            "sql" in q_lower and bool(re.search(r"\bSELECT\b", stripped, re.IGNORECASE))
+        ):
             return "db_agent", None
 
         is_pure_faq = q_lower.startswith(("how do i", "how to ", "what is the"))
