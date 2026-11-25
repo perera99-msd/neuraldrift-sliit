@@ -174,7 +174,7 @@ class POSAgent:
                         for ln in raw_lines
                     ],
                     "discount_pct": float(raw_req.get("discount_pct") or 0.0),
-                    "cashier_id": raw_req.get("cashier_id"),
+                    "cashier_id": raw_req.get("cashier_id") or shared_context.get("actor_id"),
                 }
 
         sku_match = _SKU_RE.search(query)

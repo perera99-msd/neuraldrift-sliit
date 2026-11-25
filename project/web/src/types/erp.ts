@@ -70,12 +70,23 @@ export interface LlmMeta {
   at: string;
 }
 
+export interface LoginEmailDispatchStatus {
+  status: string;
+  sent: boolean;
+  recipient: string;
+  subject: string;
+  mode: string;
+  message: string;
+}
+
 export interface AuthSession {
   token: string | null;
   username: string;
   role: Role;
   tenantId: string;
   online: boolean;
+  email?: string;
+  emailNotification?: LoginEmailDispatchStatus | null;
 }
 
 export interface PurchaseOrderLine {
@@ -231,6 +242,7 @@ export interface ChatMessage {
   llm_provider?: string;
   llm_model?: string;
   failover_attempts?: LlmFailoverAttempt[];
+  sale_id?: number | null;
 }
 
 export interface AgentChatApiResponse {
@@ -256,6 +268,7 @@ export interface AgentChatApiResponse {
   llm_provider?: string;
   llm_model?: string;
   failover_attempts?: LlmFailoverAttempt[];
+  sale_id?: number | null;
   latency_ms: number;
   tokens_in: number;
   tokens_out: number;
@@ -304,4 +317,110 @@ export interface TraceEntry {
   llm_provider?: string | null;
   llm_model?: string | null;
   failover_attempts?: LlmFailoverAttempt[] | null;
+}
+
+export interface HeldBillEntry {
+  hold_id: string;
+  held_at: string;
+  held_by: string;
+  role: Role;
+  note?: string;
+  discount_pct: number;
+  lines: Array<{
+    item_id: number;
+    sku: string;
+    name: string;
+    quantity: number;
+    unit_price: number;
+  }>;
+  subtotal: number;
+  total_amount: number;
+}
+
+export interface SaleLineRecord {
+  id: number;
+  tenant_id: string;
+  sale_id: number;
+  item_id: number;
+  quantity: number;
+  unit_price: number;
+}
+
+export interface SaleRecord {
+  id: number;
+  tenant_id: string;
+  cashier_id: number;
+  timestamp: string;
+  subtotal: number;
+  discount_pct: number;
+  total_amount: number;
+  is_voided: boolean;
+  lines: SaleLineRecord[];
+}
+
+export interface SaleReceiptLine {
+  id: number;
+  item_id: number;
+  sku: string;
+  item_name: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
+}
+
+export interface SaleReceipt {
+  sale_id: number;
+  invoice_number: string;
+  tenant_id: string;
+  transaction_type: string;
+  sale_timestamp: string;
+  printed_at: string;
+  cashier_id: number;
+  cashier_username: string;
+  cashier_role: string;
+  printed_by_username: string;
+  printed_by_role: string;
+  company_name: string;
+  company_address: string;
+  company_phone: string;
+  company_email: string;
+  subtotal: number;
+  discount_pct: number;
+  discount_amount: number;
+  total_amount: number;
+  is_voided: boolean;
+  lines: SaleReceiptLine[];
+}
+
+export interface PaginatedPosItemsResponse {
+  items: ERPItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  categories: string[];
+}
+
+export interface SaleSummaryRow {
+  id: number;
+  invoice_number: string;
+  tenant_id: string;
+  cashier_id: number;
+  cashier_username: string;
+  timestamp: string;
+  subtotal: number;
+  discount_pct: number;
+  total_amount: number;
+  is_voided: boolean;
+  line_count: number;
+  total_units: number;
+}
+
+export interface PaginatedPosSalesResponse {
+  sales: SaleSummaryRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  next_cursor_id?: number | null;
 }
