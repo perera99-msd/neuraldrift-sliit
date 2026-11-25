@@ -167,6 +167,47 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
     eng = target_engine or get_active_engine()
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Ensure `employees.email` exists on pre-existing SQLite or PostgreSQL/Neon databases.
+        dialect_name = eng.url.get_backend_name()
+        if dialect_name.startswith("sqlite"):
+            cols_res = await conn.execute(text("PRAGMA table_info(employees)"))
+            col_names = {str(row[1]).lower() for row in cols_res.fetchall()}
+            if "email" not in col_names:
+                await conn.execute(
+                    text("ALTER TABLE employees ADD COLUMN email VARCHAR(200) NOT NULL DEFAULT ''")
+                )
+            await conn.execute(
+                text(
+                    "UPDATE employees SET email = username || '@zentio-erp.io' "
+                    "WHERE (email IS NULL OR email = '') "
+                    "AND username IN ('cashier1', 'storekeeper1', 'purchasing1', 'manager1')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "UPDATE employees SET email = 'colombomc09@gmail.com' "
+                    "WHERE username = 'admin1' AND (email IS NULL OR email = '' OR email = 'admin1@zentio-erp.io')"
+                )
+            )
+        elif dialect_name.startswith("postgres"):
+            await conn.execute(
+                text(
+                    "ALTER TABLE employees ADD COLUMN IF NOT EXISTS email VARCHAR(200) NOT NULL DEFAULT ''"
+                )
+            )
+            await conn.execute(
+                text(
+                    "UPDATE employees SET email = CONCAT(username, '@zentio-erp.io') "
+                    "WHERE (email IS NULL OR email = '') "
+                    "AND username IN ('cashier1', 'storekeeper1', 'purchasing1', 'manager1')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "UPDATE employees SET email = 'colombomc09@gmail.com' "
+                    "WHERE username = 'admin1' AND (email IS NULL OR email = '' OR email = 'admin1@zentio-erp.io')"
+                )
+            )
 
 
 async def dispose_engine(target_engine: AsyncEngine | None = None) -> None:

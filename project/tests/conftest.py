@@ -14,6 +14,8 @@ os.environ["NEON_DATABASE_URL"] = ""
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DEFAULT_DB.as_posix()}"
 os.environ["LOCAL_DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DEFAULT_DB.as_posix()}"
 os.environ["DISABLE_LIVE_LLM"] = "1"
+os.environ["DISABLE_LIVE_EMAIL"] = "1"
+os.environ["SMTP_HOST"] = ""
 
 for _slot in range(1, 11):
     os.environ[f"LLM_API_KEY_{_slot}"] = ""

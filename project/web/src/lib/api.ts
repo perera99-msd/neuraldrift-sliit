@@ -11,6 +11,10 @@ import {
   PurchaseOrderRow,
   ROLE_DIRECTORY,
   Role,
+  SaleReceipt,
+  SaleRecord,
+  PaginatedPosItemsResponse,
+  PaginatedPosSalesResponse,
   TraceEntry,
   TraceQueryParams,
 } from "@/types/erp";
@@ -128,6 +132,143 @@ export async function postPosSale(
 }
 
 export const createPosSale = postPosSale;
+
+export async function fetchPosSales(
+  token: string | null,
+  limit = 10
+): Promise<{ sales: SaleRecord[]; live: boolean }> {
+  if (!token) return { sales: [], live: false };
+  try {
+    const resp = await fetch(apiUrl(`/api/pos/sales?limit=${limit}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const rows = (await resp.json()) as SaleRecord[];
+      return { sales: rows, live: true };
+    }
+  } catch {
+    // Fall back to empty list on offline/network failure
+  }
+  return { sales: [], live: false };
+}
+
+export async function fetchSaleReceipt(
+  token: string | null,
+  saleId: number,
+  billType?: string
+): Promise<{ ok: boolean; receipt?: SaleReceipt; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — connect to FastAPI to load DB billing receipt." };
+  }
+  try {
+    const qs = billType ? `?bill_type=${encodeURIComponent(billType)}` : "";
+    const resp = await fetch(apiUrl(`/api/pos/sales/${saleId}/receipt${qs}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, receipt: body as SaleReceipt };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function fetchPaginatedPosItems(
+  token: string | null,
+  role: Role,
+  params: {
+    q?: string;
+    category?: string;
+    in_stock_only?: boolean;
+    page?: number;
+    page_size?: number;
+  }
+): Promise<{ data?: PaginatedPosItemsResponse; live: boolean }> {
+  if (!token) return { live: false };
+  try {
+    const qs = new URLSearchParams();
+    if (params.q && params.q.trim()) qs.set("q", params.q.trim());
+    if (params.category && params.category !== "ALL") qs.set("category", params.category);
+    if (params.in_stock_only) qs.set("in_stock_only", "true");
+    qs.set("page", String(params.page ?? 1));
+    qs.set("page_size", String(params.page_size ?? 25));
+
+    const resp = await fetch(apiUrl(`/api/pos/items/paginated?${qs.toString()}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const payload = (await resp.json()) as PaginatedPosItemsResponse;
+      return {
+        live: true,
+        data: {
+          ...payload,
+          items: payload.items.map((item) => sanitizeItemForRole(item, role)),
+        },
+      };
+    }
+  } catch {
+    // Fall back to client-side pagination on offline/network errors
+  }
+  return { live: false };
+}
+
+export async function lookupPosItemBySku(
+  token: string | null,
+  role: Role,
+  sku: string
+): Promise<{ ok: boolean; item?: ERPItem; notFound?: boolean }> {
+  if (!token) return { ok: false };
+  try {
+    const resp = await fetch(
+      apiUrl(`/api/pos/items/by-sku/${encodeURIComponent(sku.trim().toUpperCase())}`),
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (resp.status === 404) return { ok: false, notFound: true };
+    if (resp.ok) {
+      const item = (await resp.json()) as ERPItem;
+      return { ok: true, item: sanitizeItemForRole(item, role) };
+    }
+  } catch {
+    // Fallback below
+  }
+  return { ok: false };
+}
+
+export async function fetchPaginatedPosSales(
+  token: string | null,
+  params: {
+    q?: string;
+    date_from?: string;
+    date_to?: string;
+    status_filter?: "all" | "active" | "voided";
+    page?: number;
+    page_size?: number;
+  }
+): Promise<{ data?: PaginatedPosSalesResponse; live: boolean }> {
+  if (!token) return { live: false };
+  try {
+    const qs = new URLSearchParams();
+    if (params.q && params.q.trim()) qs.set("q", params.q.trim());
+    if (params.date_from) qs.set("date_from", params.date_from);
+    if (params.date_to) qs.set("date_to", params.date_to);
+    if (params.status_filter) qs.set("status_filter", params.status_filter);
+    qs.set("page", String(params.page ?? 1));
+    qs.set("page_size", String(params.page_size ?? 15));
+
+    const resp = await fetch(apiUrl(`/api/pos/sales/paginated?${qs.toString()}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const payload = (await resp.json()) as PaginatedPosSalesResponse;
+      return { live: true, data: payload };
+    }
+  } catch {
+    // Network failure handled gracefully
+  }
+  return { live: false };
+}
 
 export async function fetchApprovals(
   token: string | null
@@ -552,15 +693,36 @@ export async function fetchHealth(): Promise<HealthPayload | null> {
   }
 }
 
+export async function fetchAuthTenants(defaultTenant = DEFAULT_TENANT_ID): Promise<string[]> {
+  try {
+    const resp = await fetch(apiUrl("/api/auth/tenants"));
+    if (resp.ok) {
+      const body = (await resp.json()) as { tenants?: string[] };
+      if (Array.isArray(body.tenants) && body.tenants.length > 0) {
+        return body.tenants;
+      }
+    }
+  } catch {
+    // Fallback to default tenant below
+  }
+  return [defaultTenant];
+}
+
 export async function loginWithCredentials(
   username: string,
-  password: string
+  password: string,
+  options?: { tenantId?: string }
 ): Promise<{ ok: boolean; session?: AuthSession; errorMessage?: string; networkError?: boolean }> {
   try {
     const resp = await fetch(apiUrl("/api/auth/login"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: username.trim(), password }),
+      body: JSON.stringify({
+        username: username.trim(),
+        password,
+        ...(options?.tenantId?.trim() ? { tenant_id: options.tenantId.trim() } : {}),
+
+      }),
     });
     const body = await resp.json().catch(() => ({}));
     if (!resp.ok) {
@@ -580,6 +742,8 @@ export async function loginWithCredentials(
         role: normalizeRole(body.role, body.username || username.trim()),
         tenantId: body.tenant_id || DEFAULT_TENANT_ID,
         online: true,
+        email: body.email || "",
+        emailNotification: body.email_notification || null,
       },
     };
   } catch {

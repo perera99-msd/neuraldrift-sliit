@@ -49,6 +49,7 @@ export default function ZentioWorkspacePage() {
   const [session, setSession] = useState<AuthSession | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
+  const [loginEmailBanner, setLoginEmailBanner] = useState<AuthSession["emailNotification"]>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const [roleSwitching, setRoleSwitching] = useState(false);
@@ -131,13 +132,21 @@ export default function ZentioWorkspacePage() {
     }
   }, [session, refreshLiveState]);
 
-  const handleSignIn = useCallback(async (username: string, password: string) => {
-    const res = await loginWithCredentials(username, password);
-    if (!res.ok || !res.session) return res.errorMessage || "Sign-in failed.";
-    setSession(res.session);
-    setActiveTab("dashboard");
-    return null;
-  }, []);
+  const handleSignIn = useCallback(
+    async (
+      username: string,
+      password: string,
+      options?: { tenantId?: string }
+    ) => {
+      const res = await loginWithCredentials(username, password, options);
+      if (!res.ok || !res.session) return res.errorMessage || "Sign-in failed.";
+      setSession(res.session);
+      setLoginEmailBanner(res.session.emailNotification || null);
+      setActiveTab("dashboard");
+      return null;
+    },
+    []
+  );
 
   const handleOfflineDemo = useCallback((role: Role) => {
     const meta = ROLE_DIRECTORY.find((r) => r.role === role) || ROLE_DIRECTORY[0];
@@ -153,6 +162,7 @@ export default function ZentioWorkspacePage() {
 
   const handleSignOut = useCallback(() => {
     setSession(null);
+    setLoginEmailBanner(null);
     setCopilotOpen(false);
     setPendingPrompt(null);
     setLastLlm(null);
@@ -289,6 +299,26 @@ export default function ZentioWorkspacePage() {
         />
 
         <main className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6">
+          {loginEmailBanner && (
+            <div
+              className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-sm ${
+                loginEmailBanner.sent
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  : "border-indigo-200 bg-indigo-50 text-indigo-900"
+              }`}
+            >
+              <span>
+                <strong>Login Email Notification:</strong> {loginEmailBanner.message}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLoginEmailBanner(null)}
+                className="underline opacity-75 hover:opacity-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {activeTab === "dashboard" && (
             <DashboardOverview
               role={session.role}
@@ -303,7 +333,10 @@ export default function ZentioWorkspacePage() {
 
           {activeTab === "pos" && (
             <PosScreen
+              activeUsername={session.username}
+
               activeRole={session.role}
+
               token={session.token}
               isOnline={session.online}
               items={items}
@@ -328,6 +361,7 @@ export default function ZentioWorkspacePage() {
           {activeTab === "approvals" && (
             <ApprovalQueue
               activeRole={session.role}
+
               token={session.token}
               isOnline={session.online}
               approvals={approvals}

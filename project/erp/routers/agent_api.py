@@ -69,6 +69,7 @@ class AgentChatResponse(BaseModel):
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
+    sale_id: Optional[int] = None
 
 
 class AgentResumeRequest(BaseModel):
@@ -161,6 +162,9 @@ async def agent_chat(
 
     final_resp = dict(result.get("final_response") or {})
     shared = dict(result.get("shared_context") or {})
+    last_sale = shared.get("last_sale") or final_resp.get("sale") or {}
+    raw_sale_id = last_sale.get("sale_id") if isinstance(last_sale, dict) else None
+    sale_id = int(raw_sale_id) if raw_sale_id is not None else None
     answer_text = str(result.get("answer") or final_resp.get("answer") or "")
     serialized_msgs = [
         m.model_dump(mode="json") if hasattr(m, "model_dump") else dict(m)
@@ -194,6 +198,7 @@ async def agent_chat(
         tokens_in=tokens_in,
         tokens_out=tokens_out,
         cost_usd=cost_usd,
+        sale_id=sale_id,
     )
 
 
