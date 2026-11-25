@@ -322,6 +322,23 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 480
 
+    # POS / X-Printer Receipt Company Metadata
+    COMPANY_NAME: str = "Zentio ERP Retail Solutions"
+    COMPANY_ADDRESS: str = "No. 42, Innovation Way, Colombo 03, Sri Lanka"
+    COMPANY_PHONE: str = "+94 11 234 5678"
+    COMPANY_EMAIL: str = "billing@zentio-erp.io"
+
+    # Email / SMTP Login Notification Settings
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = "noreply@zentio-erp.io"
+    SMTP_FROM_NAME: str = "Zentio ERP Security"
+    SMTP_USE_TLS: bool = True
+    LOGIN_EMAIL_ENABLED: bool = True
+    LOGIN_EMAIL_LOG_PATH: str = "logs/login_emails.jsonl"
+
     # ------------------------------------------------------------------ DB helpers
     def get_primary_db_url(self) -> str:
         """Return Tier-1 primary DB URL (`NEON_DATABASE_URL` if set, else `DATABASE_URL`)."""

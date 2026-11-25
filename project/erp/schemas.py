@@ -77,6 +77,7 @@ class EmployeeBase(BaseModel):
     tenant_id: str = "tenant_demo"
     username: str = Field(min_length=2, max_length=120)
     role: EmployeeRole
+    email: str = ""
     masked_contact: str = ""
 
 
@@ -95,14 +96,33 @@ class EmployeeResponse(EmployeeBase):
 
 
 class LoginRequest(BaseModel):
-    """Credentials payload for JWT authentication."""
+    """Credentials payload for JWT authentication (supports username or email)."""
+
+    tenant_id: Optional[str] = None
+
+
 
     username: str
     password: str
 
 
+class LoginEmailDispatchStatus(BaseModel):
+    """Sanitized status of the login notification email dispatched on sign-in."""
+
+    status: str
+    sent: bool = False
+    recipient: str = ""
+    subject: str = ""
+    mode: str = "local_audit"
+    message: str = ""
+
+
 class TokenResponse(BaseModel):
-    """Bearer JWT response returned after login."""
+
+
+    email: str = ""
+    email_notification: Optional[LoginEmailDispatchStatus] = None
+
 
     access_token: str
     token_type: str = "bearer"
@@ -382,6 +402,83 @@ class SaleResponse(BaseModel):
     total_amount: float
     is_voided: bool
     lines: List[SaleLineResponse] = Field(default_factory=list)
+
+
+class SaleReceiptLineResponse(BaseModel):
+    """Enriched sale line item for DB-backed X-Printer thermal bill rendering."""
+
+    id: int
+    item_id: int
+    sku: str
+    item_name: str
+    quantity: int
+    unit_price: float
+    line_total: float
+
+
+class SaleReceiptResponse(BaseModel):
+    """Complete DB-backed thermal receipt / invoice payload for X-Printer printing."""
+
+    sale_id: int
+    invoice_number: str
+    tenant_id: str
+    transaction_type: str
+    sale_timestamp: datetime
+    printed_at: datetime
+    cashier_id: int
+    cashier_username: str
+    cashier_role: str
+    printed_by_username: str
+    printed_by_role: str
+    company_name: str
+    company_address: str
+    company_phone: str
+    company_email: str
+    subtotal: float
+    discount_pct: float
+    discount_amount: float
+    total_amount: float
+    is_voided: bool
+    lines: List[SaleReceiptLineResponse] = Field(default_factory=list)
+
+
+class PaginatedPosItemsResponse(BaseModel):
+    """Server-side paginated POS item catalog for 10,000+ SKU scale."""
+
+    items: List[ItemResponse | ItemCashierResponse] = Field(default_factory=list)
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    categories: List[str] = Field(default_factory=list)
+
+
+class SaleSummaryRow(BaseModel):
+    """Lightweight sale summary row for 100,000+ Saved DB Sales pagination."""
+
+    id: int
+    invoice_number: str
+    tenant_id: str
+    cashier_id: int
+    cashier_username: str
+    timestamp: datetime
+    subtotal: float
+    discount_pct: float
+    total_amount: float
+    is_voided: bool
+    line_count: int
+    total_units: int
+
+
+class PaginatedPosSalesResponse(BaseModel):
+    """Server-side paginated & searchable DB sales list for 100,000+ bill scale."""
+
+    sales: List[SaleSummaryRow] = Field(default_factory=list)
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    next_cursor_id: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------
