@@ -94,6 +94,7 @@ class Employee(Base):
     username: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
     role: Mapped[EmployeeRole] = mapped_column(_enum_type(EmployeeRole), nullable=False, index=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(200), nullable=False, default="", index=True)
     masked_contact: Mapped[str] = mapped_column(String(120), nullable=False, default="")
 
     received_grns: Mapped[list["GoodsReceivedNote"]] = relationship(
