@@ -5,7 +5,6 @@ import { Activity, AlertCircle, Clock, Coins, Cpu, RefreshCw, Upload } from "luc
 import { TraceEntry } from "@/types/erp";
 import { fetchAgentTraces } from "@/lib/api";
 import { FallbackWarningBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
-import { ModelRoutingPill } from "@/components/ModelRoutingPill";
 
 const INTENT_STYLES: Record<string, string> = {
   event: "bg-sky-100 text-sky-900 ring-sky-200",
@@ -271,15 +270,7 @@ export function LiveTraceViewer({
               </div>
 
               <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-slate-500">
-                <ModelRoutingPill
-                  showLatency={false}
-                  info={{
-                    active_key_slot: entry.active_key_slot,
-                    llm_provider: entry.llm_provider || (entry.fallback_used ? "rule_fallback" : undefined),
-                    llm_model: entry.llm_model || entry.model,
-                    failover_attempts: entry.failover_attempts,
-                  }}
-                />
+                <span>{entry.model}</span>
                 <span>{entry.latency_ms.toFixed(1)}ms</span>
                 <span>
                   {entry.prompt_tokens}/{entry.completion_tokens} tok
@@ -295,17 +286,6 @@ export function LiveTraceViewer({
               <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 <span className="font-mono">{entry.error}</span>
-              </div>
-            )}
-
-            {entry.failover_attempts && entry.failover_attempts.length > 0 && (
-              <div className="mt-2 space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                <div className="font-semibold">Key failover before success</div>
-                {entry.failover_attempts.map((f, idx) => (
-                  <div key={idx} className="font-mono text-[11px]">
-                    {f.slot} · {f.provider} · {f.model} → {f.reason || f.status}
-                  </div>
-                ))}
               </div>
             )}
 

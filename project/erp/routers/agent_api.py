@@ -61,15 +61,10 @@ class AgentChatResponse(BaseModel):
     pending_approval_id: Optional[str] = None
     dry_run_diff: Optional[dict[str, Any]] = None
     fallback_used: bool = False
-    active_key_slot: str = "none"
-    llm_provider: str = "rule_fallback"
-    llm_model: str = "deterministic-rules"
-    failover_attempts: list[dict[str, Any]] = Field(default_factory=list)
     latency_ms: float = 0.0
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
-    sale_id: Optional[int] = None
 
 
 class AgentResumeRequest(BaseModel):
@@ -162,9 +157,6 @@ async def agent_chat(
 
     final_resp = dict(result.get("final_response") or {})
     shared = dict(result.get("shared_context") or {})
-    last_sale = shared.get("last_sale") or final_resp.get("sale") or {}
-    raw_sale_id = last_sale.get("sale_id") if isinstance(last_sale, dict) else None
-    sale_id = int(raw_sale_id) if raw_sale_id is not None else None
     answer_text = str(result.get("answer") or final_resp.get("answer") or "")
     serialized_msgs = [
         m.model_dump(mode="json") if hasattr(m, "model_dump") else dict(m)
@@ -190,15 +182,10 @@ async def agent_chat(
         pending_approval_id=result.get("pending_approval_id"),
         dry_run_diff=result.get("dry_run_diff"),
         fallback_used=bool(result.get("fallback_used", False)),
-        active_key_slot=str(result.get("active_key_slot") or "none"),
-        llm_provider=str(result.get("llm_provider") or "rule_fallback"),
-        llm_model=str(result.get("llm_model") or "deterministic-rules"),
-        failover_attempts=list(result.get("failover_attempts") or []),
         latency_ms=latency_ms,
         tokens_in=tokens_in,
         tokens_out=tokens_out,
         cost_usd=cost_usd,
-        sale_id=sale_id,
     )
 
 

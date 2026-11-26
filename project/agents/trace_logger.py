@@ -36,10 +36,6 @@ class TraceEntry(BaseModel):
     payload_summary: Dict[str, Any] = Field(default_factory=dict)
     evidence_ids: List[str] = Field(default_factory=list)
     model: str = "rule_fallback"
-    active_key_slot: str = "none"
-    llm_provider: str = "rule_fallback"
-    llm_model: str = "deterministic-rules"
-    failover_attempts: List[Dict[str, Any]] = Field(default_factory=list)
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
@@ -49,9 +45,6 @@ class TraceEntry(BaseModel):
     requires_approval: bool = False
     fallback_used: bool = False
     error: Optional[str] = None
-
-
-TraceRecord = TraceEntry
 
 
 def _summarize_payload(payload: Dict[str, Any], max_len: int = 300) -> Dict[str, Any]:
@@ -106,10 +99,6 @@ class TraceLogger:
         message: AgentMessage,
         action_or_tool: Optional[str] = None,
         model: str = "rule_fallback",
-        active_key_slot: Optional[str] = None,
-        llm_provider: Optional[str] = None,
-        llm_model: Optional[str] = None,
-        failover_attempts: Optional[List[Dict[str, Any]]] = None,
         prompt_tokens: int = 0,
         completion_tokens: int = 0,
         cost_usd: float = 0.0,
@@ -117,28 +106,6 @@ class TraceLogger:
         fallback_used: bool = False,
         error: Optional[str] = None,
     ) -> TraceEntry:
-        non_llm_models = {
-            "rule_fallback",
-            "deterministic_router",
-            "security_guard",
-            "rbac_guard",
-            "rule_router",
-        }
-        resolved_slot = active_key_slot or (
-            "none" if (fallback_used or model in non_llm_models) else "key_1"
-        )
-        resolved_provider = llm_provider or (
-            "rule_fallback"
-            if fallback_used
-            else (
-                model
-                if model in non_llm_models
-                else (model.split("/")[0] if "/" in model else "openai")
-            )
-        )
-        resolved_llm_model = llm_model or (
-            "deterministic-rules" if fallback_used or model == "rule_fallback" else model
-        )
         return TraceEntry(
             case_id=message.case_id,
             message_id=message.message_id,
@@ -149,10 +116,6 @@ class TraceLogger:
             payload_summary=_summarize_payload(message.payload),
             evidence_ids=_extract_evidence_ids(message.evidence),
             model=model,
-            active_key_slot=resolved_slot,
-            llm_provider=resolved_provider,
-            llm_model=resolved_llm_model,
-            failover_attempts=list(failover_attempts or []),
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=prompt_tokens + completion_tokens,
