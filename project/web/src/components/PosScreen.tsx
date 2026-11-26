@@ -137,7 +137,7 @@ const KEY_BAR: Array<{ key: string; label: string }> = [
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 const rs = (n: number) =>
-  `Rs.${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `LKR ${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const initials = (name: string) =>
   name
@@ -1673,7 +1673,7 @@ export function PosScreen({
                     {payment.method === "CASH" && (
                       <div className="grid grid-cols-[1fr_200px] gap-5">
                         <div>
-                          <label className="mb-1.5 block text-xs font-semibold text-slate-600">Cash received (Rs.)</label>
+                          <label className="mb-1.5 block text-xs font-semibold text-slate-600">Cash received (LKR)</label>
                           <input
                             ref={tenderInputRef}
                             type="number"
@@ -1695,7 +1695,7 @@ export function PosScreen({
                                   onClick={() => setPayment((p) => ({ ...p, tenderAmount: String(amt) }))}
                                   className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50"
                                 >
-                                  Rs.{amt.toLocaleString()}
+                                  LKR {amt.toLocaleString()}
                                 </button>
                               ))}
                             <button
