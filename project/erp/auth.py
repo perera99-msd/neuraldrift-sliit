@@ -262,8 +262,12 @@ async def login(
         filters.append(Employee.tenant_id == payload.tenant_id.strip())
 
     stmt = select(Employee).where(*filters).order_by(Employee.id.asc())
-    employee = (await db.execute(stmt)).scalars().first()
-    if employee is None or not verify_password(payload.password, employee.password_hash):
+    candidates = (await db.execute(stmt)).scalars().all()
+    employee = next(
+        (cand for cand in candidates if verify_password(payload.password, cand.password_hash)),
+        None,
+    )
+    if employee is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"error_code": "INVALID_CREDENTIALS", "message": "Invalid username or password."},
@@ -346,11 +350,10 @@ async def login(
 
 
 @router.get("/tenants")
-async def list_tenants(db: AsyncSession = Depends(get_db)) -> dict[str, list[str]]:
-    """Return available workspace tenant IDs for the sign-in portal selector."""
-    default_tenant = get_settings().DEFAULT_TENANT_ID
-    rows = (await db.execute(select(Employee.tenant_id).distinct().order_by(Employee.tenant_id.asc()))).scalars().all()
-    tenants = list(dict.fromkeys([default_tenant, *[str(t) for t in rows if t]]))
+async def list_tenants() -> dict[str, list[str]]:
+    """Return only the public demo workspace (never enumerate registered customer tenants)."""
+    settings = get_settings()
+    tenants = [settings.DEFAULT_TENANT_ID] if settings.DEMO_MODE else []
     return {"tenants": tenants}
 
 
