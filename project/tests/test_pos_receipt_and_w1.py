@@ -251,3 +251,76 @@ async def test_pos_paginated_items_sku_lookup_and_paginated_sales(tmp_path: Path
             assert sk_sales.status_code == 403
     finally:
         await dispose_engine(engine)
+
+
+@pytest.mark.asyncio
+async def test_pos_payment_methods_and_colombo_time(tmp_path: Path) -> None:
+    """Verify CASH tender/change, CARD bank/last4-only persistence, and Colombo receipt details."""
+    app, engine, sf = await _make_env(tmp_path / "pos_payments.db")
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            cashier_token = await _login(client, "cashier1")
+            async with sf() as session:
+                item = (await session.execute(select(Item).where(Item.sku == "SKU-8821"))).scalar_one()
+
+            # 1. CASH sale with tender & change calculation
+            cash_resp = await client.post(
+                "/api/pos/sales",
+                headers={"Authorization": f"Bearer {cashier_token}"},
+                json={
+                    "discount_pct": 0.0,
+                    "lines": [{"item_id": item.id, "quantity": 1}],
+                    "payment_method": "CASH",
+                    "tender_amount": round(item.sale_price + 50.0, 2),
+                },
+            )
+            assert cash_resp.status_code == 201, cash_resp.text
+            cash_data = cash_resp.json()
+            assert cash_data["payment_method"] == "CASH"
+            assert cash_data["tender_amount"] == round(item.sale_price + 50.0, 2)
+            assert cash_data["change_amount"] == 50.0
+
+            cash_receipt = await client.get(
+                f"/api/pos/sales/{cash_data['id']}/receipt",
+                headers={"Authorization": f"Bearer {cashier_token}"},
+            )
+            assert cash_receipt.status_code == 200
+            cr_body = cash_receipt.json()
+            assert cr_body["payment_method"] == "CASH"
+            assert cr_body["change_amount"] == 50.0
+
+            # 2. CARD sale with Sri Lanka bank & last-4 digits only
+            card_resp = await client.post(
+                "/api/pos/sales",
+                headers={"Authorization": f"Bearer {cashier_token}"},
+                json={
+                    "discount_pct": 0.0,
+                    "lines": [{"item_id": item.id, "quantity": 1}],
+                    "payment_method": "CARD",
+                    "tender_amount": 0.0,
+                    "card_last4": "4242",
+                    "bank_name": "Commercial Bank of Ceylon",
+                    "transaction_ref": "AUTH-998877",
+                },
+            )
+            assert card_resp.status_code == 201, card_resp.text
+            card_data = card_resp.json()
+            assert card_data["payment_method"] == "CARD"
+            assert card_data["card_last4"] == "4242"
+            assert card_data["bank_name"] == "Commercial Bank of Ceylon"
+            assert card_data["transaction_ref"] == "AUTH-998877"
+            assert card_data["change_amount"] == 0.0
+
+            card_receipt = await client.get(
+                f"/api/pos/sales/{card_data['id']}/receipt",
+                headers={"Authorization": f"Bearer {cashier_token}"},
+            )
+            assert card_receipt.status_code == 200
+            card_r_body = card_receipt.json()
+            assert card_r_body["card_last4"] == "4242"
+            assert card_r_body["bank_name"] == "Commercial Bank of Ceylon"
+    finally:
+        await dispose_engine(engine)

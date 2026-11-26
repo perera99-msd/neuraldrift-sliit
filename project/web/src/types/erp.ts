@@ -355,6 +355,12 @@ export interface SaleRecord {
   discount_pct: number;
   total_amount: number;
   is_voided: boolean;
+  payment_method?: string;
+  tender_amount?: number;
+  change_amount?: number;
+  card_last4?: string;
+  bank_name?: string;
+  transaction_ref?: string;
   lines: SaleLineRecord[];
 }
 
@@ -389,6 +395,12 @@ export interface SaleReceipt {
   discount_amount: number;
   total_amount: number;
   is_voided: boolean;
+  payment_method?: string;
+  tender_amount?: number;
+  change_amount?: number;
+  card_last4?: string;
+  bank_name?: string;
+  transaction_ref?: string;
   lines: SaleReceiptLine[];
 }
 
@@ -412,6 +424,7 @@ export interface SaleSummaryRow {
   discount_pct: number;
   total_amount: number;
   is_voided: boolean;
+  payment_method?: string;
   line_count: number;
   total_units: number;
 }
