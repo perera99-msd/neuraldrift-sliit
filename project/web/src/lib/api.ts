@@ -5,16 +5,19 @@ import {
   ApprovalItem,
   AuthSession,
   ChatMessage,
+  EmployeeAccount,
   ERPItem,
   HealthPayload,
   LlmMeta,
   PurchaseOrderRow,
   ROLE_DIRECTORY,
   Role,
+  RoleDefinitionRecord,
   SaleReceipt,
   SaleRecord,
   PaginatedPosItemsResponse,
   PaginatedPosSalesResponse,
+  TaskCatalogItem,
   TraceEntry,
   TraceQueryParams,
 } from "@/types/erp";
@@ -745,6 +748,8 @@ export async function loginWithCredentials(
         token: body.access_token || null,
         username: body.username || username.trim(),
         role: normalizeRole(body.role, body.username || username.trim()),
+        assignedRole: body.assigned_role || body.role || username.trim(),
+        permissions: Array.isArray(body.permissions) ? body.permissions : [],
         tenantId: body.tenant_id || DEFAULT_TENANT_ID,
         online: true,
         email: body.email || "",
@@ -853,5 +858,202 @@ export async function createGrn(
     return { ok: true, status: resp.status, data: body as Record<string, unknown> };
   } catch (err) {
     return { ok: false, status: 0, errorMessage: String(err) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Role-Based Action Management (Roles, Tasks & User CRUD)
+// ---------------------------------------------------------------------------
+
+export async function fetchMyPermissions(
+  token: string | null
+): Promise<{ ok: boolean; assignedRole?: string; permissions?: string[] }> {
+  if (!token) return { ok: false };
+  try {
+    const resp = await fetch(apiUrl("/api/auth/me/permissions"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!resp.ok) return { ok: false };
+    const body = await resp.json();
+    return {
+      ok: true,
+      assignedRole: body.assigned_role,
+      permissions: Array.isArray(body.permissions) ? body.permissions : [],
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function fetchRbacTaskCatalog(
+  token: string | null
+): Promise<{ ok: boolean; tasks: TaskCatalogItem[]; errorMessage?: string }> {
+  if (!token) return { ok: false, tasks: [], errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/tasks"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => []);
+    if (!resp.ok) return { ok: false, tasks: [], errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, tasks: body as TaskCatalogItem[] };
+  } catch (err) {
+    return { ok: false, tasks: [], errorMessage: String(err) };
+  }
+}
+
+export async function fetchRbacRoles(
+  token: string | null
+): Promise<{ ok: boolean; roles: RoleDefinitionRecord[]; errorMessage?: string }> {
+  if (!token) return { ok: false, roles: [], errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/roles"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => []);
+    if (!resp.ok) return { ok: false, roles: [], errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, roles: body as RoleDefinitionRecord[] };
+  } catch (err) {
+    return { ok: false, roles: [], errorMessage: String(err) };
+  }
+}
+
+export async function createRbacRole(
+  token: string | null,
+  payload: { name: string; description: string; base_role: Role; tasks: string[] }
+): Promise<{ ok: boolean; role?: RoleDefinitionRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/roles"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, role: body as RoleDefinitionRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function updateRbacRole(
+  token: string | null,
+  roleId: number,
+  payload: { description?: string; base_role?: Role; tasks?: string[] }
+): Promise<{ ok: boolean; role?: RoleDefinitionRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/rbac/roles/${roleId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, role: body as RoleDefinitionRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function deleteRbacRole(
+  token: string | null,
+  roleId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/rbac/roles/${roleId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function fetchRbacUsers(
+  token: string | null
+): Promise<{ ok: boolean; users: EmployeeAccount[]; errorMessage?: string }> {
+  if (!token) return { ok: false, users: [], errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/users"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => []);
+    if (!resp.ok) return { ok: false, users: [], errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, users: body as EmployeeAccount[] };
+  } catch (err) {
+    return { ok: false, users: [], errorMessage: String(err) };
+  }
+}
+
+export async function createRbacUser(
+  token: string | null,
+  payload: {
+    username: string;
+    password: string;
+    email: string;
+    masked_contact: string;
+    assigned_role: string;
+  }
+): Promise<{ ok: boolean; user?: EmployeeAccount; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/users"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, user: body as EmployeeAccount };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function updateRbacUser(
+  token: string | null,
+  userId: number,
+  payload: {
+    email?: string;
+    masked_contact?: string;
+    password?: string;
+    assigned_role?: string;
+  }
+): Promise<{ ok: boolean; user?: EmployeeAccount; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/rbac/users/${userId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, user: body as EmployeeAccount };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function deleteRbacUser(
+  token: string | null,
+  userId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/rbac/users/${userId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
   }
 }

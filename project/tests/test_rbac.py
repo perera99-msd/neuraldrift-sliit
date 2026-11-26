@@ -344,7 +344,7 @@ async def test_api_endpoint_permission_matrix_for_all_roles(tmp_path: Path) -> N
                             failures.append(f"{role} {method} {url} expected 403, got {resp.status_code}")
                         elif resp.json()["detail"].get("error_code") != "PERMISSION_DENIED":
                             failures.append(f"{role} {method} {url} missing PERMISSION_DENIED code")
-                        elif resp.json()["detail"].get("rbac_code") != "RBAC_ROLE_VIOLATION":
+                        elif resp.json()["detail"].get("rbac_code") not in ("RBAC_ROLE_VIOLATION", "TASK_NOT_ASSIGNED"):
                             failures.append(f"{role} {method} {url} missing RBAC_ROLE_VIOLATION code")
             assert not failures, "\n".join(failures)
     finally:

@@ -15,6 +15,7 @@ except ImportError:  # pragma: no cover
 
 from ..auth import require_roles
 from ..database import get_db
+from ..rbac import require_task
 from ..models import AgentCase, AgentCaseStatus, Approval, ApprovalStatus, Employee, EmployeeRole
 from ..schemas import ApprovalDecisionRequest, ApprovalResponse
 
@@ -80,13 +81,7 @@ async def get_approval(
 async def decide_approval(
     approval_id: str,
     payload: ApprovalDecisionRequest,
-    current_user: Employee = Depends(
-        require_roles(
-            EmployeeRole.PURCHASING_OFFICER,
-            EmployeeRole.MANAGER,
-            EmployeeRole.ADMIN,
-        )
-    ),
+    current_user: Employee = Depends(require_task("po:approve")),
     db: AsyncSession = Depends(get_db),
 ) -> Approval:
     """Approve or reject a pending proposal while recording reviewer_id and decision_note."""
