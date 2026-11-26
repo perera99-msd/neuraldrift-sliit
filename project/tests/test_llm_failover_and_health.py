@@ -21,10 +21,12 @@ from project.erp.database import (
     DatabaseConnectionFailedError,
     _active_db_runtime,
     build_health_payload,
+    build_network_info,
     connect_db_with_failover,
     create_engine_for_url,
     create_session_factory,
     dispose_engine,
+    emit_startup_banner_once,
     format_startup_banner,
     get_db,
     init_db,
@@ -467,3 +469,79 @@ def test_postgres_url_normalization_and_sql_guard_dual_dialect(
         assert "tenant_demo" in rewritten["sanitized_sql"]
     finally:
         get_settings.cache_clear()
+
+
+def test_startup_banner_profiles_network_and_dedup_zero_secrets(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_api_key = "AIzaSyBannerSecretTestKey999999999"
+    fake_db_pw = "SuperSecretNeonPass777"
+    fake_jwt = "BannerJwtSecretKeyAtLeast32BytesLongXYZ"
+
+    # 1) TEST (PYTEST) profile (PYTEST_CURRENT_TEST is set by pytest)
+    s_test = Settings(
+        _env_file=None,
+        DEMO_MODE=True,
+        LLM_API_KEY_1=fake_api_key,
+        JWT_SECRET=fake_jwt,
+        NEON_DATABASE_URL=f"postgresql://owner:{fake_db_pw}@ep-demo.aws.neon.tech/neondb?sslmode=require",
+    )
+    assert s_test.get_runtime_profile() == "TEST (PYTEST)"
+
+    # 2) PRODUCTION & DEMO / DEV profiles when pytest env vars are absent
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.delenv("DISABLE_LIVE_LLM", raising=False)
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+
+    s_prod = Settings(_env_file=None, DEMO_MODE=False, LLM_API_KEY_1=fake_api_key, JWT_SECRET=fake_jwt)
+    assert s_prod.get_runtime_profile() == "PRODUCTION"
+
+    s_prod_env = Settings(
+        _env_file=None, DEMO_MODE=True, APP_ENV="production", LLM_API_KEY_1=fake_api_key
+    )
+    assert s_prod_env.get_runtime_profile() == "PRODUCTION"
+
+    s_demo = Settings(_env_file=None, DEMO_MODE=True, LLM_API_KEY_1=fake_api_key)
+    assert s_demo.get_runtime_profile() == "DEMO / DEV"
+
+    # 3) Banner includes 72-char frame, [ENV], [NET], [DB], [LLM], shortened version, and zero secrets
+    db_status = {
+        "connected": True,
+        "state": "CONNECTED",
+        "active_tier": "neon",
+        "failover_used": False,
+        "dialect": "postgresql",
+        "provider": "neon",
+        "host": "ep-demo.aws.neon.tech",
+        "database": "neondb",
+        "version": "PostgreSQL 16.4 (Debian 16.4-1.pgdg120+1) on x86_64-pc-linux-gnu",
+        "latency_ms": 42.5,
+        "failover_attempts": [],
+    }
+    net = build_network_info(host="0.0.0.0", port=8080, serving=True)
+    payload = build_health_payload(db_status, settings=s_prod, network=net)
+    banner = format_startup_banner(payload)
+
+    assert ("=" * 72) in banner
+    assert "profile=PRODUCTION" in banner
+    assert "static_ui_mounted=" in banner
+    assert "bind=0.0.0.0:8080 | url=http://localhost:8080" in banner
+    assert "health=http://localhost:8080/api/health | docs=http://localhost:8080/docs" in banner
+    assert "status=CONNECTED | tier=neon | provider=neon | dialect=postgresql" in banner
+    assert "version=PostgreSQL 16.4 | policy=neon -> local -> db_fail" in banner
+    assert "total_configured_keys=1/10" in banner
+    assert "key_1 -> gemini / gemini/gemini-3.5-flash-lite" in banner
+
+    for secret in (fake_api_key, fake_db_pw, fake_jwt):
+        assert secret not in banner
+        assert secret not in json.dumps(payload)
+
+    # 4) emit_startup_banner_once suppresses identical back-to-back banners
+    capsys.readouterr()
+    assert emit_startup_banner_once(payload, force=True) is True
+    first_out = capsys.readouterr().out
+    assert "ZENTIO ERP" in first_out
+    assert emit_startup_banner_once(payload) is False
+    second_out = capsys.readouterr().out
+    assert second_out == ""

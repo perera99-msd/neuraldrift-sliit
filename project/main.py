@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import importlib
+import os
 from pathlib import Path
 import sys
 from typing import Optional
@@ -28,7 +29,7 @@ from project.erp.database import (
     connect_db_with_failover,
     create_session_factory,
     dispose_engine,
-    format_startup_banner,
+    emit_startup_banner_once,
     get_active_engine,
 )
 from project.erp.models import Employee, EmployeeRole
@@ -114,14 +115,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def _run_seed(scale: str, reset: bool) -> dict:
+async def _run_seed(scale: str, reset: bool, print_banner: bool = True) -> dict:
     settings = get_settings()
     db_status = await connect_db_with_failover(
         settings=settings, init_schema=True, raise_on_db_fail=True
     )
     eng = get_active_engine()
     try:
-        print(format_startup_banner(build_health_payload(db_status, settings=settings)), flush=True)
+        if print_banner:
+            emit_startup_banner_once(build_health_payload(db_status, settings=settings))
         sf = create_session_factory(eng)
         async with sf() as session:
             summary = await seed_database(session, scale=scale, seed=42, reset=reset)
@@ -139,7 +141,7 @@ async def _run_demo(scale: str = "1k") -> None:
     eng = get_active_engine()
     orch = ZentioOrchestrator()
     try:
-        print(format_startup_banner(build_health_payload(db_status, settings=settings)), flush=True)
+        emit_startup_banner_once(build_health_payload(db_status, settings=settings))
         sf = create_session_factory(eng)
         async with sf() as session:
             seed_info = await seed_database(session, scale=scale, seed=42, reset=False)
@@ -274,7 +276,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.seed:
-        summary = asyncio.run(_run_seed(scale=args.scale, reset=args.reset))
+        summary = asyncio.run(
+            _run_seed(scale=args.scale, reset=args.reset, print_banner=not args.serve)
+        )
         if summary.get("skipped"):
             print(
                 f"[SEED] Skipped (tenant '{summary['tenant_id']}' already seeded; pass --reset to rebuild)."
@@ -303,7 +307,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.serve:
         import uvicorn
 
-        print(f"[SERVE] Starting Zentio ERP on http://{args.host}:{args.port}")
+        os.environ["ZENTIO_SERVING"] = "1"
+        os.environ["ZENTIO_SERVE_HOST"] = str(args.host)
+        os.environ["ZENTIO_SERVE_PORT"] = str(args.port)
+        display_host = "localhost" if args.host in ("0.0.0.0", "::", "") else args.host
+        print(
+            f"[SERVE] Launching Uvicorn | bind={args.host}:{args.port} "
+            f"| url=http://{display_host}:{args.port}",
+            flush=True,
+        )
         uvicorn.run("project.erp.app:app", host=args.host, port=args.port)
 
     return 0

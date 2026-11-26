@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncGenerator
 import logging
+import os
 from pathlib import Path
 import time
 from typing import Any
@@ -351,8 +352,57 @@ async def verify_db_connection(
 
 
 def _emit_db_log(msg: str, level: int = logging.INFO) -> None:
-    logger.log(level, msg)
+    if logger.hasHandlers():
+        logger.log(level, msg)
     print(msg, flush=True)
+
+
+def _shorten_db_version(version_str: Any) -> str:
+    """Shorten verbose PostgreSQL/SQLite version strings for clean console output."""
+    raw = str(version_str or "unknown").strip()
+    if not raw or raw == "unknown":
+        return "unknown"
+    # e.g. "PostgreSQL 16.4 (Debian 16.4-1...) on x86_64..." -> "PostgreSQL 16.4"
+    if "(" in raw:
+        raw = raw.split("(", 1)[0].strip()
+    if "," in raw:
+        raw = raw.split(",", 1)[0].strip()
+    if len(raw) > 48:
+        raw = raw[:45].rstrip() + "..."
+    return raw
+
+
+_WEB_OUT_INDEX = Path(__file__).resolve().parent.parent / "web" / "out" / "index.html"
+_last_printed_banner_sig: str | None = None
+
+
+def build_network_info(
+    host: str | None = None,
+    port: int | None = None,
+    serving: bool | None = None,
+) -> dict[str, Any]:
+    """Return sanitized bind host, port, and endpoint URLs for runtime startup logs."""
+    is_serving = (
+        serving
+        if serving is not None
+        else os.environ.get("ZENTIO_SERVING", "").strip().lower() in ("1", "true", "yes")
+    )
+    bind_host = (host or os.environ.get("ZENTIO_SERVE_HOST") or "0.0.0.0").strip()
+    raw_port = port if port is not None else (os.environ.get("ZENTIO_SERVE_PORT") or os.environ.get("PORT") or "8000")
+    try:
+        bind_port = int(raw_port)
+    except (TypeError, ValueError):
+        bind_port = 8000
+    display_host = "localhost" if bind_host in ("0.0.0.0", "::", "") else bind_host
+    local_url = f"http://{display_host}:{bind_port}"
+    return {
+        "serving": is_serving,
+        "host": bind_host,
+        "port": bind_port,
+        "local_url": local_url,
+        "health_url": f"{local_url}/api/health",
+        "docs_url": f"{local_url}/docs",
+    }
 
 
 async def connect_db_with_failover(
@@ -417,12 +467,19 @@ async def connect_db_with_failover(
                 AsyncSessionLocal = new_factory
 
                 # Auto-seed local fallback DB in DEMO_MODE when Neon went down on an empty local DB
+                auto_seed_status = "off"
                 if is_failover and seed_local_on_failover and s.DEMO_MODE:
                     from .seed import seed_database
 
                     async with new_factory() as seed_sess:
-                        await seed_database(seed_sess, scale="1k", seed=42, reset=False)
+                        seed_res = await seed_database(
+                            seed_sess, scale="1k", seed=42, reset=False
+                        )
                         await seed_sess.commit()
+                    if seed_res.get("skipped"):
+                        auto_seed_status = "existing"
+                    else:
+                        auto_seed_status = f"seeded({seed_res.get('total_rows', 0)})"
 
                 state_str = "CONNECTED_LOCAL_FALLBACK" if is_failover else "CONNECTED"
                 status_payload: dict[str, Any] = {
@@ -431,6 +488,7 @@ async def connect_db_with_failover(
                     "state": state_str,
                     "active_tier": tier,
                     "failover_used": is_failover,
+                    "auto_seed": auto_seed_status,
                     "failover_attempts": list(failover_attempts),
                 }
                 _active_db_runtime.update(
@@ -441,10 +499,11 @@ async def connect_db_with_failover(
                         "status_payload": status_payload,
                     }
                 )
+                auto_seed_part = f" | auto_seed={auto_seed_status}" if is_failover else ""
                 _emit_db_log(
-                    f"[DB CONNECT] state={state_str} tier={tier} provider={probe['provider']} "
-                    f"dialect={probe['dialect']} host={probe['host']} "
-                    f"database={probe['database']} latency_ms={probe['latency_ms']}"
+                    f"[DB CONNECT]  state={state_str} | tier={tier} | provider={probe['provider']} "
+                    f"| dialect={probe['dialect']} | host={probe['host']} | db={probe['database']} "
+                    f"| latency_ms={probe['latency_ms']}{auto_seed_part}"
                 )
                 return status_payload
             except Exception as schema_exc:  # noqa: BLE001
@@ -480,8 +539,8 @@ async def connect_db_with_failover(
         )
         next_label = candidates[idx + 1]["tier"] if (idx + 1) < len(candidates) else "DB_FAIL"
         _emit_db_log(
-            f"[DB FAILOVER] tier={tier} provider={cand['provider']} host={cand['host']} "
-            f"status=FAILED reason={err_reason} -> next={next_label}",
+            f"[DB FAILOVER] tier={tier} | provider={cand['provider']} | host={cand['host']} "
+            f"| status=FAILED | reason={err_reason} -> next={next_label}",
             level=logging.WARNING,
         )
 
@@ -507,8 +566,8 @@ async def connect_db_with_failover(
         }
     )
     _emit_db_log(
-        f"[DB FAIL] state=DB_FAIL tried_tiers={[a['tier'] for a in failover_attempts]} "
-        "-> all database connections failed",
+        f"[DB FAIL]     state=DB_FAIL | tried_tiers={[a['tier'] for a in failover_attempts]} "
+        "| all database connections failed",
         level=logging.ERROR,
     )
     if raise_on_db_fail:
@@ -521,6 +580,7 @@ async def connect_db_with_failover(
 def build_health_payload(
     db_status: dict[str, Any],
     settings: Settings | None = None,
+    network: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build sanitized health & runtime configuration payload (zero secrets)."""
     s = settings or get_settings()
@@ -541,6 +601,7 @@ def build_health_payload(
     key_count = len(sanitized_chain)
     is_connected = bool(db_status.get("connected"))
     overall_status = "ok" if is_connected else "db_fail"
+    net_info = network if network is not None else build_network_info()
 
     return {
         "status": overall_status,
@@ -549,6 +610,7 @@ def build_health_payload(
         "database": {
             **db_status,
             "state": db_status.get("state", "CONNECTED" if is_connected else "DB_FAIL"),
+            "version_short": _shorten_db_version(db_status.get("version")) if is_connected else None,
             "failover_policy": "neon -> local -> db_fail" if s.DB_FAILOVER_ENABLED else "primary_only -> db_fail",
         },
         "llm": {
@@ -562,56 +624,114 @@ def build_health_payload(
             "final_fallback": "deterministic_rules",
         },
         "runtime": {
+            "profile": s.get_runtime_profile(),
             "demo_mode": s.DEMO_MODE,
             "default_tenant_id": s.DEFAULT_TENANT_ID,
             "cors_origins": s.CORS_ORIGINS,
+            "static_ui_mounted": _WEB_OUT_INDEX.is_file(),
             "version": "1.0.0",
         },
+        "network": net_info,
     }
 
 
 def format_startup_banner(health_payload: dict[str, Any]) -> str:
-    """Format a structured, zero-secret startup banner for console & logs."""
+    """Format a structured 72-char, zero-secret startup banner for console & logs."""
     db = health_payload["database"]
     llm = health_payload["llm"]
     rt = health_payload["runtime"]
+    net = health_payload.get("network") or build_network_info()
+
+    bar = "=" * 72
     db_state = db.get("state") or ("CONNECTED" if db.get("connected") else "DB_FAIL")
+    profile = rt.get("profile") or ("DEMO / DEV" if rt.get("demo_mode") else "PRODUCTION")
+    ui_mounted = bool(rt.get("static_ui_mounted", _WEB_OUT_INDEX.is_file()))
+
     lines = [
-        "======================================================================",
-        " ZENTIO ERP — RUNTIME STARTUP STATUS (ZERO SECRETS LOGGED)",
-        "======================================================================",
+        bar,
+        " ZENTIO ERP — RUNTIME STARTUP SUMMARY (ZERO SECRETS LOGGED)",
+        bar,
         (
-            f" [DB]  status={db_state} | tier={db.get('active_tier', db.get('provider'))} | "
-            f"provider={db.get('provider')} | dialect={db.get('dialect')} | "
-            f"host={db.get('host')} | database={db.get('database')} | "
-            f"latency_ms={db.get('latency_ms')} | policy={db.get('failover_policy')}"
+            f" [ENV]  profile={profile} | demo_mode={rt['demo_mode']} "
+            f"| tenant={rt['default_tenant_id']}"
+        ),
+        (
+            f"        cors_origins={rt['cors_origins']} | "
+            f"static_ui_mounted={ui_mounted}"
         ),
     ]
-    if db.get("connected"):
-        lines.append(f" [DB]  version={db.get('version')}")
+
+    if net.get("serving"):
+        lines.append(
+            f" [NET]  bind={net['host']}:{net['port']} | url={net['local_url']}"
+        )
+        lines.append(
+            f"        health={net['health_url']} | docs={net['docs_url']}"
+        )
     else:
-        lines.append(f" [DB]  error={db.get('error')}")
+        lines.append(
+            f" [NET]  bind={net['host']}:{net['port']} (CLI / non-serving) "
+            "| health=/api/health | docs=/docs"
+        )
+
+    lines.append(
+        f" [DB]   status={db_state} | tier={db.get('active_tier', db.get('provider'))} "
+        f"| provider={db.get('provider')} | dialect={db.get('dialect')}"
+    )
+    lines.append(
+        f"        host={db.get('host')} | database={db.get('database')} "
+        f"| latency_ms={db.get('latency_ms')}"
+    )
+    if db.get("connected"):
+        short_ver = db.get("version_short") or _shorten_db_version(db.get("version"))
+        auto_seed_suffix = (
+            f" | auto_seed={db.get('auto_seed')}"
+            if db.get("failover_used") and db.get("auto_seed")
+            else ""
+        )
+        lines.append(
+            f"        version={short_ver} | policy={db.get('failover_policy')}{auto_seed_suffix}"
+        )
+    else:
+        lines.append(
+            f"        error={db.get('error')} | policy={db.get('failover_policy')}"
+        )
 
     for att in db.get("failover_attempts") or []:
         lines.append(
-            f" [DB]  failover_history: tier={att.get('tier')} ({att.get('provider')}@{att.get('host')}) "
+            f"        failover: tier={att.get('tier')} ({att.get('provider')}@{att.get('host')}) "
             f"-> {att.get('status')} ({att.get('reason')})"
         )
 
     lines.append(
-        f" [LLM] mode={llm['mode']} | total_configured_keys={llm['configured_key_count']}/{llm['max_key_slots']} | "
-        f"strategy={llm.get('selection_strategy')} | final_fallback={llm['final_fallback']}"
+        f" [LLM]  mode={llm['mode']} | total_configured_keys={llm['configured_key_count']}/{llm['max_key_slots']}"
+    )
+    lines.append(
+        f"        strategy={llm.get('selection_strategy')} | final_fallback={llm['final_fallback']}"
     )
     for item in llm["ordered_chain"]:
         backups = item.get("backup_models") or []
         b_suffix = f" (backup={backups[0]})" if backups else ""
         lines.append(
-            f"       #{item['priority']} {item['slot']} -> {item['provider']} / {item['model']}"
+            f"        #{item['priority']} {item['slot']} -> {item['provider']} / {item['model']}"
             f"{b_suffix} [{item.get('tier', 'free')}:{item.get('selection_mode', 'auto')}]"
         )
-    lines.append(
-        f" [CFG] DEMO_MODE={rt['demo_mode']} | DEFAULT_TENANT_ID={rt['default_tenant_id']} | "
-        f"CORS_ORIGINS={rt['cors_origins']}"
-    )
-    lines.append("======================================================================")
+    lines.append(bar)
     return "\n".join(lines)
+
+
+def emit_startup_banner_once(
+    health_payload: dict[str, Any],
+    *,
+    force: bool = False,
+) -> bool:
+    """Print the startup banner cleanly once per unique runtime state (no duplicate spam)."""
+    global _last_printed_banner_sig
+    banner = format_startup_banner(health_payload)
+    if not force and banner == _last_printed_banner_sig:
+        return False
+    _last_printed_banner_sig = banner
+    if logger.hasHandlers():
+        logger.info("\n%s", banner)
+    print(banner, flush=True)
+    return True

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ROOT_ENV = Path(__file__).resolve().parent.parent / ".env"
@@ -299,6 +300,8 @@ class Settings(BaseSettings):
     MAX_COST_USD_PER_CASE: float = 0.25
 
     # SaaS Runtime & CORS
+    APP_ENV: str = ""
+    ENVIRONMENT: str = ""
     DEMO_MODE: bool = True
     CORS_ORIGINS: str = "*"
 
@@ -338,6 +341,21 @@ class Settings(BaseSettings):
     SMTP_USE_TLS: bool = True
     LOGIN_EMAIL_ENABLED: bool = True
     LOGIN_EMAIL_LOG_PATH: str = "logs/login_emails.jsonl"
+
+    @field_validator(
+        "DB_FAILOVER_ENABLED",
+        "LLM_AUTO_MIGRATE_DEPRECATED",
+        "DEMO_MODE",
+        "SMTP_USE_TLS",
+        "LOGIN_EMAIL_ENABLED",
+        mode="before",
+    )
+    @classmethod
+    def _clean_bool_env(cls, value: Any) -> Any:
+        """Strip whitespace and stray trailing punctuation (e.g. 'true.') on boolean env vars."""
+        if isinstance(value, str):
+            return value.strip().rstrip(".,;").strip()
+        return value
 
     # ------------------------------------------------------------------ DB helpers
     def get_primary_db_url(self) -> str:
@@ -597,6 +615,30 @@ class Settings(BaseSettings):
         if raw == "*" or not raw:
             return ["*"]
         return [o.strip() for o in raw.split(",") if o.strip()]
+
+    def get_runtime_profile(self) -> str:
+        """Detect active runtime environment profile (`TEST (PYTEST)` / `PRODUCTION` / `DEMO / DEV`)."""
+        env_label = (
+            os.environ.get("APP_ENV")
+            or os.environ.get("ENVIRONMENT")
+            or self.APP_ENV
+            or self.ENVIRONMENT
+            or ""
+        ).strip().lower()
+        disable_live = os.environ.get("DISABLE_LIVE_LLM", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        if (
+            os.environ.get("PYTEST_CURRENT_TEST")
+            or disable_live
+            or env_label in ("test", "testing")
+        ):
+            return "TEST (PYTEST)"
+        if env_label in ("prod", "production") or not self.DEMO_MODE:
+            return "PRODUCTION"
+        return "DEMO / DEV"
 
 
 @lru_cache(maxsize=1)
