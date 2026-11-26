@@ -109,6 +109,44 @@ class EmployeeResponse(EmployeeBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    onboarding_status: str = "APPROVED"
+    tenant_status: str = "ACTIVE"
+    business_name: str = ""
+    logo_url: Optional[str] = None
+
+
+class RoleSeatQuota(BaseModel):
+    """Live seat usage and plan cap for a single base RBAC role tier."""
+
+    role: EmployeeRole
+    used: int = 0
+    max: Optional[int] = None
+    remaining: Optional[int] = None
+    unlimited: bool = False
+    at_limit: bool = False
+
+
+class TenantSeatQuotaSummary(BaseModel):
+    """Aggregated role seat usage & Base Package limits for a tenant."""
+
+    tenant_id: str
+    plan_code: str = "core_full"
+    unlimited: bool = False
+    total_used: int = 0
+    total_max: Optional[int] = None
+    role_quotas: Dict[str, RoleSeatQuota] = Field(default_factory=dict)
+
+
+class RbacUsersListResponse(BaseModel):
+    """Employee list enriched with live tenant role seat quotas."""
+
+    users: List[EmployeeResponse] = Field(default_factory=list)
+    tenant_id: str
+    plan_code: str = "core_full"
+    unlimited: bool = False
+    total_used: int = 0
+    total_max: Optional[int] = None
+    role_quotas: Dict[str, RoleSeatQuota] = Field(default_factory=dict)
 
 
 class TaskCatalogItem(BaseModel):
@@ -177,12 +215,8 @@ class LoginEmailDispatchStatus(BaseModel):
 
 
 class TokenResponse(BaseModel):
-
-
     email: str = ""
     email_notification: Optional[LoginEmailDispatchStatus] = None
-
-
     access_token: str
     token_type: str = "bearer"
     role: EmployeeRole
@@ -190,6 +224,72 @@ class TokenResponse(BaseModel):
     permissions: List[str] = Field(default_factory=list)
     tenant_id: str
     username: str
+    onboarding_status: str = "APPROVED"
+    tenant_status: str = "ACTIVE"
+    business_name: str = ""
+    logo_url: Optional[str] = None
+
+
+class SaasPlanOut(BaseModel):
+    """Public SaaS subscription tier metadata."""
+
+    code: str
+    name: str
+    tagline: str
+    price_label: str
+    billing_period: str = "monthly"
+    badge: str
+    available: bool
+    coming_soon: bool
+    highlighted: bool = False
+    features: List[str] = Field(default_factory=list)
+
+
+class SaasTenantOut(BaseModel):
+    """Sanitized SaaS workspace registration record with live seat utilization."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    slug: str
+    business_name: str
+    owner_name: str
+    contact_email: str
+    business_phone: Optional[str] = None
+    business_address: Optional[str] = None
+    industry: Optional[str] = None
+    logo_url: Optional[str] = None
+    plan_code: str = "core_full"
+    status: str = "PENDING_APPROVAL"
+    decision_note: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    approved_by: Optional[str] = None
+    created_at: datetime
+    seat_counts: Dict[str, int] = Field(default_factory=dict)
+    seat_limits: Dict[str, Optional[int]] = Field(default_factory=dict)
+    unlimited_seats: bool = False
+    total_users: int = 0
+    max_total_users: Optional[int] = None
+
+
+class SaasTenantDetailOut(SaasTenantOut):
+    """Detailed SaaS tenant record including sanitized tenant user accounts."""
+
+    users: List[EmployeeResponse] = Field(default_factory=list)
+    role_quotas: Dict[str, RoleSeatQuota] = Field(default_factory=dict)
+
+
+class SaasRegistrationDecisionRequest(BaseModel):
+    """Platform Admin lifecycle action payload (APPROVE / REJECT / DISABLE / SUSPEND / ENABLE / ACTIVATE)."""
+
+    decision: str = Field(min_length=4, max_length=24)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class SaasRegisterResponse(TokenResponse):
+    """Response returned upon self-service SaaS business registration."""
+
+    tenant: SaasTenantOut
 
 
 # ---------------------------------------------------------------------------

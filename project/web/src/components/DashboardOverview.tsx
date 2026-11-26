@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Cpu,
   Database,
+  Lock,
   Moon,
   PackageCheck,
   ShoppingCart,
@@ -23,6 +24,7 @@ interface DashboardOverviewProps {
   approvals: ApprovalItem[];
   health: HealthPayload | null;
   lastLlm: LlmMeta | null;
+  isOnboardingLocked?: boolean;
   onOpenTab: (tab: TabId) => void;
   onAskCopilot: (prompt: string) => void;
 }
@@ -75,6 +77,7 @@ export function DashboardOverview({
   approvals,
   health,
   lastLlm,
+  isOnboardingLocked = false,
   onOpenTab,
   onAskCopilot,
 }: DashboardOverviewProps) {
@@ -183,10 +186,20 @@ export function DashboardOverview({
                 ) : null}
                 <button
                   type="button"
+                  disabled={isOnboardingLocked}
+                  title={
+                    isOnboardingLocked
+                      ? "Locked until Zentio Admin approves your business account."
+                      : undefined
+                  }
                   onClick={() => onAskCopilot(w.prompt)}
-                  className="zx-btn-ghost mt-3 w-full"
+                  className="zx-btn-ghost mt-3 w-full disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Sparkles className="h-4 w-4 text-indigo-600" />
+                  {isOnboardingLocked ? (
+                    <Lock className="h-4 w-4 text-amber-600" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 text-indigo-600" />
+                  )}
                   Run with AI Copilot
                   <ArrowRight className="h-4 w-4" />
                 </button>

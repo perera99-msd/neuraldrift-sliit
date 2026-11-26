@@ -316,6 +316,14 @@ class Settings(BaseSettings):
     PO_APPROVAL_COST_THRESHOLD: float = 1000.0
     CONFIDENCE_APPROVAL_THRESHOLD: float = 0.75
 
+    # SaaS Base Package (`core_full`) Per-Role Seat Quotas
+    # Zentio Platform Owner (`DEFAULT_TENANT_ID`) has unlimited seats across all roles.
+    BASE_PLAN_MAX_ADMIN: int = 1
+    BASE_PLAN_MAX_MANAGER: int = 2
+    BASE_PLAN_MAX_PURCHASING_OFFICER: int = 2
+    BASE_PLAN_MAX_STOREKEEPER: int = 2
+    BASE_PLAN_MAX_CASHIER: int = 3
+
     # Observability & Logging
     TRACE_LOG_PATH: str = "logs/traces.jsonl"
     LOG_LEVEL: str = "INFO"
@@ -639,6 +647,47 @@ class Settings(BaseSettings):
         if env_label in ("prod", "production") or not self.DEMO_MODE:
             return "PRODUCTION"
         return "DEMO / DEV"
+
+    # -------------------------------------------------------- SaaS Seat Quotas
+    def is_platform_owner_tenant(self, tenant_id: str) -> bool:
+        """Return True if `tenant_id` is the Zentio platform owner workspace (`unlimited` seats)."""
+        return (tenant_id or "").strip() == self.DEFAULT_TENANT_ID
+
+    def get_base_package_role_caps(self) -> dict[str, int]:
+        """Return per-role maximum seat caps for Base Package (`core_full`) business tenants."""
+        return {
+            "Admin": int(self.BASE_PLAN_MAX_ADMIN),
+            "Manager": int(self.BASE_PLAN_MAX_MANAGER),
+            "Purchasing_Officer": int(self.BASE_PLAN_MAX_PURCHASING_OFFICER),
+            "Storekeeper": int(self.BASE_PLAN_MAX_STOREKEEPER),
+            "Cashier": int(self.BASE_PLAN_MAX_CASHIER),
+        }
+
+    def get_tenant_role_seat_caps(
+        self, tenant_id: str, plan_code: str = "core_full"
+    ) -> dict[str, int | None]:
+        """Return role -> max seat cap for `tenant_id` (`None` means unlimited for platform owner)."""
+        if self.is_platform_owner_tenant(tenant_id):
+            return {
+                "Admin": None,
+                "Manager": None,
+                "Purchasing_Officer": None,
+                "Storekeeper": None,
+                "Cashier": None,
+            }
+        # Base package (`core_full`) and standard self-registered tenants use per-role seat caps
+        _ = plan_code
+        caps = self.get_base_package_role_caps()
+        return {role_name: cap for role_name, cap in caps.items()}
+
+
+BASE_PACKAGE_ROLE_SEAT_CAPS: dict[str, int] = {
+    "Admin": 1,
+    "Manager": 2,
+    "Purchasing_Officer": 2,
+    "Storekeeper": 2,
+    "Cashier": 3,
+}
 
 
 @lru_cache(maxsize=1)

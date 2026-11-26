@@ -13,11 +13,16 @@ import {
   ROLE_DIRECTORY,
   Role,
   RoleDefinitionRecord,
+  SaasLifecycleDecision,
+  SaasPlan,
+  SaasTenantDetail,
+  SaasTenantRegistration,
   SaleReceipt,
   SaleRecord,
   PaginatedPosItemsResponse,
   PaginatedPosSalesResponse,
   TaskCatalogItem,
+  TenantSeatQuotaSummary,
   TraceEntry,
   TraceQueryParams,
 } from "@/types/erp";
@@ -754,6 +759,10 @@ export async function loginWithCredentials(
         online: true,
         email: body.email || "",
         emailNotification: body.email_notification || null,
+        onboarding_status: body.onboarding_status || "APPROVED",
+        tenant_status: body.tenant_status || "ACTIVE",
+        business_name: body.business_name || "",
+        logo_url: body.logo_url || null,
       },
     };
   } catch {
@@ -974,17 +983,60 @@ export async function deleteRbacRole(
   }
 }
 
+export async function fetchRbacQuotas(
+  token: string | null
+): Promise<{ ok: boolean; quotas?: TenantSeatQuotaSummary; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/quotas"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, quotas: body as TenantSeatQuotaSummary };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
 export async function fetchRbacUsers(
   token: string | null
-): Promise<{ ok: boolean; users: EmployeeAccount[]; errorMessage?: string }> {
+): Promise<{
+  ok: boolean;
+  users: EmployeeAccount[];
+  quotas?: TenantSeatQuotaSummary;
+  errorMessage?: string;
+}> {
   if (!token) return { ok: false, users: [], errorMessage: "Offline mode" };
   try {
     const resp = await fetch(apiUrl("/api/rbac/users"), {
       headers: { Authorization: `Bearer ${token}` },
     });
-    const body = await resp.json().catch(() => []);
+    const body = await resp.json().catch(() => ({}));
     if (!resp.ok) return { ok: false, users: [], errorMessage: describeApiError(body, resp.status) };
-    return { ok: true, users: body as EmployeeAccount[] };
+    if (Array.isArray(body)) {
+      return { ok: true, users: body as EmployeeAccount[] };
+    }
+    const obj = body as {
+      users?: EmployeeAccount[];
+      tenant_id?: string;
+      plan_code?: string;
+      unlimited?: boolean;
+      total_used?: number;
+      total_max?: number | null;
+      role_quotas?: TenantSeatQuotaSummary["role_quotas"];
+    };
+    const quotas: TenantSeatQuotaSummary | undefined = obj.role_quotas
+      ? {
+          tenant_id: obj.tenant_id || DEFAULT_TENANT_ID,
+          plan_code: obj.plan_code || "core_full",
+          unlimited: Boolean(obj.unlimited),
+          total_used: Number(obj.total_used ?? 0),
+          total_max: obj.total_max ?? null,
+          role_quotas: obj.role_quotas,
+        }
+      : undefined;
+    return { ok: true, users: Array.isArray(obj.users) ? obj.users : [], quotas };
   } catch (err) {
     return { ok: false, users: [], errorMessage: String(err) };
   }
@@ -1053,6 +1105,245 @@ export async function deleteRbacUser(
     const body = await resp.json().catch(() => ({}));
     if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
     return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// SaaS Storefront Plans, Self-Service Onboarding & Admin Approval
+// ---------------------------------------------------------------------------
+
+export const FALLBACK_SAAS_PLANS: SaasPlan[] = [
+  {
+    code: "core_full",
+    name: "Zentio Core — Full System",
+    tagline: "Complete AI-native retail, inventory, procurement & multi-agent control suite.",
+    price_label: "LKR 14,900 / mo",
+    billing_period: "monthly",
+    badge: "Available Now",
+    available: true,
+    coming_soon: false,
+    highlighted: true,
+    features: [
+      "POS Checkout, Barcode Scan, Hold/Recall Bills & X-Printer Thermal Receipts",
+      "Inventory Ledger & 5% Warehouse GRN Over-Receipt Tolerance Control",
+      "Purchase Orders & Human-in-the-Loop Dry-Run Approval Gates",
+      "SQLGlot Read-Only AST Guard & Dynamic 5-Tier RBAC Task Security",
+      "10-Slot Multi-Provider LLM Failover Chain + Deterministic Fallback",
+      "Role-Aware Tri-Agent AI Copilot (POS, DB & System, Help Agents)",
+      "Includes 10 Staff Seats (1 Admin, 2 Managers, 2 Purchasing, 2 Storekeepers, 3 Cashiers)",
+    ],
+  },
+  {
+    code: "growth_multi_branch",
+    name: "Zentio Growth — Multi-Branch Pro",
+    tagline: "Unified multi-warehouse stock routing, inter-branch transfers & consolidated P&L.",
+    price_label: "LKR 39,900 / mo",
+    billing_period: "monthly",
+    badge: "Coming Soon",
+    available: false,
+    coming_soon: true,
+    highlighted: false,
+    features: [
+      "Everything in Zentio Core — Full System",
+      "Multi-Warehouse & Cross-Branch Stock Transfer Workflows",
+      "Automated Regional Supplier Allocation & Consolidated Forecasting",
+      "Branch-Level Manager Approval Hierarchies & Audit Exports",
+    ],
+  },
+  {
+    code: "enterprise_ai_cluster",
+    name: "Zentio Enterprise — Custom AI & ERP",
+    tagline: "Dedicated VPC isolation, custom ERP/SAP connectors & 99.95% SLA telemetry.",
+    price_label: "Custom Pricing",
+    billing_period: "annual",
+    badge: "Coming Soon",
+    available: false,
+    coming_soon: true,
+    highlighted: false,
+    features: [
+      "Dedicated Single-Tenant PostgreSQL & Private LLM Gateway",
+      "Custom ERP / Accounting / Payment Gateway Connectors",
+      "Custom Domain Branding, SSO/SAML & Dedicated Solutions Architect",
+      "24/7 Priority Incident SLA & Real-Time Compliance Streaming",
+    ],
+  },
+];
+
+export async function fetchSaasPlans(): Promise<{ plans: SaasPlan[]; live: boolean }> {
+  try {
+    const resp = await fetch(apiUrl("/api/saas/plans"));
+    if (resp.ok) {
+      const body = await resp.json();
+      const rows = Array.isArray(body) ? body : body?.plans;
+      if (Array.isArray(rows) && rows.length > 0) {
+        return { plans: rows as SaasPlan[], live: true };
+      }
+    }
+  } catch {
+    // Offline fallback below
+  }
+  return { plans: FALLBACK_SAAS_PLANS, live: false };
+}
+
+export async function registerSaasBusiness(
+  formData: FormData
+): Promise<{
+  ok: boolean;
+  session?: AuthSession;
+  tenant?: SaasTenantRegistration;
+  errorMessage?: string;
+}> {
+  try {
+    const resp = await fetch(apiUrl("/api/saas/register"), {
+      method: "POST",
+      body: formData,
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    const session: AuthSession = {
+      token: body.access_token || null,
+      username: body.username || "owner",
+      role: normalizeRole(body.role, body.username || "owner"),
+      assignedRole: body.assigned_role || body.role || "Admin",
+      permissions: Array.isArray(body.permissions) ? body.permissions : [],
+      tenantId: body.tenant_id || DEFAULT_TENANT_ID,
+      online: true,
+      email: body.email || "",
+      onboarding_status: body.onboarding_status || "PENDING_APPROVAL",
+      tenant_status: body.tenant_status || "PENDING_APPROVAL",
+      business_name: body.business_name || body.tenant?.business_name || "",
+      logo_url: body.logo_url || body.tenant?.logo_url || null,
+    };
+    return {
+      ok: true,
+      session,
+      tenant: body.tenant as SaasTenantRegistration | undefined,
+    };
+  } catch {
+    return {
+      ok: false,
+      errorMessage: "Cannot reach the Zentio API. Start the backend server to register a business.",
+    };
+  }
+}
+
+export async function fetchMeProfile(
+  token: string | null
+): Promise<{
+  ok: boolean;
+  status?: number;
+  errorMessage?: string;
+  onboarding_status?: string;
+  tenant_status?: string;
+  business_name?: string;
+  logo_url?: string | null;
+  assigned_role?: string;
+  email?: string;
+}> {
+  if (!token) return { ok: false };
+  try {
+    const resp = await fetch(apiUrl("/api/auth/me"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        status: resp.status,
+        errorMessage: describeApiError(body, resp.status),
+      };
+    }
+    return {
+      ok: true,
+      status: resp.status,
+      onboarding_status: body.onboarding_status || "APPROVED",
+      tenant_status: body.tenant_status || "ACTIVE",
+      business_name: body.business_name || "",
+      logo_url: body.logo_url || null,
+      assigned_role: body.assigned_role,
+      email: body.email,
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function fetchSaasRegistrations(
+  token: string | null,
+  statusFilter?: string
+): Promise<{ ok: boolean; registrations: SaasTenantRegistration[]; errorMessage?: string }> {
+  if (!token) return { ok: false, registrations: [], errorMessage: "Offline mode" };
+  try {
+    const qs =
+      statusFilter && statusFilter !== "ALL"
+        ? `?status=${encodeURIComponent(statusFilter)}`
+        : "";
+    const resp = await fetch(apiUrl(`/api/saas/registrations${qs}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => []);
+    if (!resp.ok) {
+      return {
+        ok: false,
+        registrations: [],
+        errorMessage: describeApiError(body, resp.status),
+      };
+    }
+    const list = Array.isArray(body) ? body : body?.registrations || [];
+    return { ok: true, registrations: list as SaasTenantRegistration[] };
+  } catch (err) {
+    return { ok: false, registrations: [], errorMessage: String(err) };
+  }
+}
+
+export async function fetchSaasTenantDetail(
+  token: string | null,
+  tenantId: string
+): Promise<{ ok: boolean; detail?: SaasTenantDetail; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(
+      apiUrl(`/api/saas/registrations/${encodeURIComponent(tenantId)}`),
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, detail: body as SaasTenantDetail };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function decideSaasRegistration(
+  token: string | null,
+  tenantId: string,
+  decision: SaasLifecycleDecision,
+  note?: string
+): Promise<{ ok: boolean; registration?: SaasTenantRegistration; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(
+      apiUrl(`/api/saas/registrations/${encodeURIComponent(tenantId)}/decide`),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ decision, note: note || null }),
+      }
+    );
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, registration: body as SaasTenantRegistration };
   } catch (err) {
     return { ok: false, errorMessage: String(err) };
   }

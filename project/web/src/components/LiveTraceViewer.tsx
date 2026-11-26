@@ -1,7 +1,19 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Activity, AlertCircle, Clock, Coins, Cpu, RefreshCw, Upload } from "lucide-react";
+import {
+  Activity,
+  AlertCircle,
+  BookOpen,
+  Clock,
+  Coins,
+  Cpu,
+  Database,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+  Upload,
+} from "lucide-react";
 import { TraceEntry } from "@/types/erp";
 import { fetchAgentTraces } from "@/lib/api";
 import { FallbackWarningBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
@@ -268,6 +280,19 @@ export function LiveTraceViewer({
                 {entry.requires_approval && <WorkflowStatusBadge status="PENDING_HUMAN" compact />}
                 {entry.error && <WorkflowStatusBadge status="FAILED" compact />}
                 {entry.fallback_used && <FallbackWarningBadge compact />}
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                  <ShieldCheck className="h-3 w-3" /> RBAC Enforced
+                </span>
+                {(entry.sender === "db_agent" || (entry.action_or_tool || "").includes("sql")) && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200">
+                    <Database className="h-3 w-3" /> SQLGlot Guard
+                  </span>
+                )}
+                {(entry.requires_approval || entry.intent === "proposal") && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                    <Lock className="h-3 w-3" /> Approval Gate
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-slate-500">
@@ -305,6 +330,22 @@ export function LiveTraceViewer({
                   <div key={idx} className="font-mono text-[11px]">
                     {f.slot} · {f.provider} · {f.model} → {f.reason || f.status}
                   </div>
+                ))}
+              </div>
+            )}
+
+            {entry.evidence_ids && entry.evidence_ids.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                  <BookOpen className="h-3.5 w-3.5 text-indigo-500" /> Citations:
+                </span>
+                {entry.evidence_ids.map((eid) => (
+                  <span
+                    key={eid}
+                    className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-700 ring-1 ring-slate-200"
+                  >
+                    {eid}
+                  </span>
                 ))}
               </div>
             )}

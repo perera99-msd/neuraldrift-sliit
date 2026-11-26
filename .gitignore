@@ -9,6 +9,7 @@
 
 # Local-only private tracking (never push)
 LOCAL_DEV_TRACKER.md
+zentio_full_system_architecture.md
 
 # Databases & Runtime Logs
 *.db

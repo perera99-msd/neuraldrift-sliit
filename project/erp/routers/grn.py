@@ -15,7 +15,7 @@ try:
 except ImportError:  # pragma: no cover
     from config import get_settings
 
-from ..auth import require_roles
+from ..auth import require_approved_onboarding, require_roles
 from ..database import get_db
 from ..rbac import require_task
 from ..models import (
@@ -96,6 +96,7 @@ async def get_grn(
 @router.post("/", response_model=GRNResponse, status_code=status.HTTP_201_CREATED)
 async def create_grn(
     payload: GRNCreate,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(require_task("inventory:grn_receive")),
     db: AsyncSession = Depends(get_db),
 ) -> GoodsReceivedNote:

@@ -8,6 +8,7 @@ import {
   Bot,
   Check,
   Database,
+  Lock,
   Maximize2,
   Minimize2,
   PanelRightClose,
@@ -15,6 +16,7 @@ import {
   PanelRight,
   RotateCcw,
   Send,
+  ShieldCheck,
   Sparkles,
   User,
   X,
@@ -40,6 +42,7 @@ interface AiCopilotDrawerProps {
   token: string | null;
   role: Role;
   tenantId: string;
+  isOnboardingLocked?: boolean;
   onWorkflowCompleted?: () => Promise<void> | void;
   onOpenApprovals?: () => void;
   pendingPrompt: PendingPrompt | null;
@@ -101,6 +104,7 @@ export function AiCopilotDrawer({
   token,
   role,
   tenantId,
+  isOnboardingLocked = false,
   onWorkflowCompleted,
   onOpenApprovals,
   pendingPrompt,
@@ -292,6 +296,19 @@ export function AiCopilotDrawer({
                     {m.status ? <WorkflowStatusBadge status={m.status} compact /> : null}
                     {m.blocked ? <BlockedPolicyBadge code={m.root_cause_code} compact /> : null}
                     {m.fallback_used ? <FallbackWarningBadge compact /> : null}
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                      <ShieldCheck className="h-3 w-3" /> RBAC Enforced
+                    </span>
+                    {(m.sql_snippet || m.routing_path?.includes("db_agent")) ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200">
+                        <Database className="h-3 w-3" /> SQLGlot Guard
+                      </span>
+                    ) : null}
+                    {(m.pending_approval_id || m.status === "PENDING_HUMAN" || m.routing_path?.includes("approval_gate")) ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                        <Lock className="h-3 w-3" /> Approval Gate
+                      </span>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -312,16 +329,22 @@ export function AiCopilotDrawer({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          disabled={!canApprove || decisions[m.pending_approval_id] === "busy" || !token}
+                          disabled={isOnboardingLocked || !canApprove || decisions[m.pending_approval_id] === "busy" || !token}
                           onClick={() => void decide(m, "APPROVED")}
-                          title={canApprove ? "Approve and execute" : "Your role cannot approve proposals"}
+                          title={
+                            isOnboardingLocked
+                              ? "Locked until Zentio Admin approves your business account"
+                              : canApprove
+                              ? "Approve and execute"
+                              : "Your role cannot approve proposals"
+                          }
                           className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                         >
                           Approve
                         </button>
                         <button
                           type="button"
-                          disabled={!canApprove || decisions[m.pending_approval_id] === "busy" || !token}
+                          disabled={isOnboardingLocked || !canApprove || decisions[m.pending_approval_id] === "busy" || !token}
                           onClick={() => void decide(m, "REJECTED")}
                           className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                         >
@@ -399,6 +422,12 @@ export function AiCopilotDrawer({
       </div>
 
       <div className="border-t border-line bg-white p-3">
+        {isOnboardingLocked ? (
+          <div className="mb-2.5 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <span>AI Copilot execution is locked while your business awaits Zentio Admin approval.</span>
+          </div>
+        ) : null}
         {messages.length <= 1 ? (
           <div className="mb-3 space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Starter prompts</div>
@@ -406,9 +435,14 @@ export function AiCopilotDrawer({
               <button
                 key={s.tag}
                 type="button"
-                disabled={sending}
+                disabled={sending || isOnboardingLocked}
+                title={
+                  isOnboardingLocked
+                    ? "Locked until Zentio Admin approves your business account."
+                    : undefined
+                }
                 onClick={() => void submit(s.prompt)}
-                className="flex w-full items-center gap-2.5 rounded-lg border border-line bg-white px-3 py-2 text-left text-xs transition hover:border-indigo-300 hover:bg-indigo-50/50 disabled:opacity-60"
+                className="flex w-full items-center gap-2.5 rounded-lg border border-line bg-white px-3 py-2 text-left text-xs transition hover:border-indigo-300 hover:bg-indigo-50/50 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200">
                   {s.tag}
@@ -421,20 +455,35 @@ export function AiCopilotDrawer({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void submit(input);
+            if (!isOnboardingLocked) void submit(input);
           }}
           className="flex items-center gap-2"
         >
           <input
             ref={inputRef}
             value={input}
+            disabled={isOnboardingLocked}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={`Ask Zentio as ${ROLE_DIRECTORY.find((r) => r.role === role)?.label || role}…`}
+            placeholder={
+              isOnboardingLocked
+                ? "Copilot locked pending Zentio Admin approval…"
+                : `Ask Zentio as ${ROLE_DIRECTORY.find((r) => r.role === role)?.label || role}…`
+            }
             aria-label="Message the AI Copilot"
-            className="zx-input"
+            className="zx-input disabled:bg-slate-100"
           />
-          <button type="submit" disabled={sending || !input.trim()} className="zx-btn-primary px-3" aria-label="Send">
-            <Send className="h-4 w-4" />
+          <button
+            type="submit"
+            disabled={isOnboardingLocked || sending || !input.trim()}
+            title={
+              isOnboardingLocked
+                ? "Locked until Zentio Admin approves your business account."
+                : "Send"
+            }
+            className="zx-btn-primary px-3 disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label="Send"
+          >
+            {isOnboardingLocked ? <Lock className="h-4 w-4" /> : <Send className="h-4 w-4" />}
           </button>
         </form>
       </div>

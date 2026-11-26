@@ -21,7 +21,7 @@ except ImportError:  # pragma: no cover
     from config import get_settings
     from tools.actions import ActionValidationError, UnauthorizedActionError
 
-from ..auth import get_current_user, require_roles
+from ..auth import get_current_user, require_approved_onboarding, require_roles
 from ..database import get_db
 from ..models import AgentCase, ApprovalStatus, Employee, EmployeeRole
 
@@ -122,7 +122,7 @@ def _extract_sql(
 @router.post("/chat", response_model=AgentChatResponse)
 async def agent_chat(
     payload: AgentChatRequest,
-    current_user: Employee = Depends(get_current_user),
+    current_user: Employee = Depends(require_approved_onboarding),
     db: AsyncSession = Depends(get_db),
 ) -> AgentChatResponse:
     """Execute a role- and tenant-scoped multi-agent workflow through LangGraph."""
@@ -205,6 +205,7 @@ async def agent_chat(
 @router.post("/resume", response_model=AgentResumeResponse)
 async def agent_resume(
     payload: AgentResumeRequest,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(
         require_roles(
             EmployeeRole.PURCHASING_OFFICER,

@@ -189,6 +189,10 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                 await conn.execute(
                     text("ALTER TABLE employees ADD COLUMN assigned_role VARCHAR(64) NOT NULL DEFAULT ''")
                 )
+            if "onboarding_status" not in col_names:
+                await conn.execute(
+                    text("ALTER TABLE employees ADD COLUMN onboarding_status VARCHAR(32) NOT NULL DEFAULT 'APPROVED'")
+                )
             await conn.execute(
                 text(
                     "UPDATE employees SET email = username || '@zentio-erp.io' "
@@ -219,6 +223,11 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
             await conn.execute(
                 text(
                     "ALTER TABLE employees ADD COLUMN IF NOT EXISTS assigned_role VARCHAR(64) NOT NULL DEFAULT ''"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE employees ADD COLUMN IF NOT EXISTS onboarding_status VARCHAR(32) NOT NULL DEFAULT 'APPROVED'"
                 )
             )
             await conn.execute(

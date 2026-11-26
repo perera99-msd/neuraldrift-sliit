@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import get_current_user, hash_password
+from ..auth import get_current_user, hash_password, require_approved_onboarding
 from ..database import get_db
 from ..email_service import get_colombo_now
 from ..models import (
@@ -22,6 +22,8 @@ from ..models import (
 )
 from ..rbac import (
     TASK_CATALOG,
+    compute_tenant_seat_quotas,
+    enforce_role_seat_quota,
     ensure_default_roles,
     require_task,
     sanitize_tasks,
@@ -31,10 +33,12 @@ from ..schemas import (
     EmployeeResponse,
     EmployeeRoleAssign,
     EmployeeUpdate,
+    RbacUsersListResponse,
     RoleCreate,
     RoleResponse,
     RoleUpdate,
     TaskCatalogItem,
+    TenantSeatQuotaSummary,
 )
 
 router = APIRouter(prefix="/api/rbac", tags=["rbac"])
@@ -111,6 +115,7 @@ async def list_roles(
 @router.post("/roles", response_model=RoleResponse, status_code=status.HTTP_201_CREATED)
 async def create_role(
     payload: RoleCreate,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(require_task("rbac:manage_roles")),
     db: AsyncSession = Depends(get_db),
 ) -> RoleResponse:
@@ -164,6 +169,7 @@ async def create_role(
 async def update_role(
     role_id: int,
     payload: RoleUpdate,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(require_task("rbac:manage_roles")),
     db: AsyncSession = Depends(get_db),
 ) -> RoleResponse:
@@ -185,7 +191,28 @@ async def update_role(
 
     if payload.description is not None:
         role_def.description = payload.description.strip()
-    if payload.base_role is not None and not role_def.is_system:
+    if payload.base_role is not None and not role_def.is_system and payload.base_role != role_def.base_role:
+        assigned_emps = (
+            await db.execute(
+                select(Employee).where(
+                    Employee.tenant_id == current_user.tenant_id,
+                    Employee.assigned_role == role_def.name,
+                )
+            )
+        ).scalars().all()
+        if assigned_emps:
+            summary = await compute_tenant_seat_quotas(db, current_user.tenant_id)
+            if not summary.unlimited:
+                target_q = summary.role_quotas.get(payload.base_role.value)
+                if target_q and target_q.max is not None and target_q.used + len(assigned_emps) > target_q.max:
+                    await enforce_role_seat_quota(
+                        db,
+                        current_user.tenant_id,
+                        payload.base_role,
+                        additional_needed=len(assigned_emps),
+                    )
+            for a_emp in assigned_emps:
+                a_emp.role = payload.base_role
         role_def.base_role = payload.base_role
     if payload.tasks is not None:
         cleaned = sanitize_tasks(payload.tasks)
@@ -224,6 +251,7 @@ async def update_role(
 @router.delete("/roles/{role_id}")
 async def delete_role(
     role_id: int,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(require_task("rbac:manage_roles")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str | int]:
@@ -267,16 +295,27 @@ async def delete_role(
 
 
 # ---------------------------------------------------------------------------
-# User CRUD & Role Assignment
+# User CRUD, Seat Quotas & Role Assignment
 # ---------------------------------------------------------------------------
 
 
-@router.get("/users", response_model=list[EmployeeResponse])
+@router.get("/quotas", response_model=TenantSeatQuotaSummary)
+async def get_seat_quotas(
+    current_user: Employee = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TenantSeatQuotaSummary:
+    """Return live role seat usage and Base Package caps for the authenticated tenant."""
+    await ensure_default_roles(db, current_user.tenant_id)
+    return await compute_tenant_seat_quotas(db, current_user.tenant_id)
+
+
+@router.get("/users", response_model=RbacUsersListResponse)
 async def list_users(
     current_user: Employee = Depends(require_task("rbac:manage_users")),
     db: AsyncSession = Depends(get_db),
-) -> list[EmployeeResponse]:
-    """List all employees in the current tenant without sensitive password fields."""
+) -> RbacUsersListResponse:
+    """List all employees in the current tenant along with live per-role seat quotas."""
+    await ensure_default_roles(db, current_user.tenant_id)
     rows = (
         await db.execute(
             select(Employee)
@@ -284,27 +323,38 @@ async def list_users(
             .order_by(Employee.id.asc())
         )
     ).scalars().all()
-    return [
-        EmployeeResponse(
-            id=u.id,
-            tenant_id=u.tenant_id,
-            username=u.username,
-            role=u.role,
-            assigned_role=u.effective_role,
-            email=u.email,
-            masked_contact=u.masked_contact,
-        )
-        for u in rows
-    ]
+    quota_summary = await compute_tenant_seat_quotas(db, current_user.tenant_id)
+    return RbacUsersListResponse(
+        users=[
+            EmployeeResponse(
+                id=u.id,
+                tenant_id=u.tenant_id,
+                username=u.username,
+                role=u.role,
+                assigned_role=u.effective_role,
+                email=u.email,
+                masked_contact=u.masked_contact,
+                onboarding_status=getattr(u, "onboarding_status", None) or "APPROVED",
+            )
+            for u in rows
+        ],
+        tenant_id=quota_summary.tenant_id,
+        plan_code=quota_summary.plan_code,
+        unlimited=quota_summary.unlimited,
+        total_used=quota_summary.total_used,
+        total_max=quota_summary.total_max,
+        role_quotas=quota_summary.role_quotas,
+    )
 
 
 @router.post("/users", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     payload: EmployeeCreate,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(require_task("rbac:manage_users")),
     db: AsyncSession = Depends(get_db),
 ) -> EmployeeResponse:
-    """Create a new employee account and assign a system or custom role."""
+    """Create a new employee account, enforcing Base Package per-role seat caps."""
     clean_username = payload.username.strip()
     existing = (
         await db.execute(select(Employee).where(Employee.username == clean_username))
@@ -319,12 +369,14 @@ async def create_user(
     base_role, resolved_name = await _resolve_role_assignment(
         db, current_user.tenant_id, target_role_name
     )
+    await enforce_role_seat_quota(db, current_user.tenant_id, base_role)
 
     emp = Employee(
         tenant_id=current_user.tenant_id,
         username=clean_username,
         role=base_role,
         assigned_role=resolved_name,
+        onboarding_status="APPROVED",
         password_hash=hash_password(payload.password),
         email=(payload.email or "").strip(),
         masked_contact=(payload.masked_contact or "").strip(),
@@ -341,6 +393,7 @@ async def create_user(
         assigned_role=emp.effective_role,
         email=emp.email,
         masked_contact=emp.masked_contact,
+        onboarding_status=emp.onboarding_status,
     )
 
 
@@ -348,6 +401,7 @@ async def create_user(
 async def update_user(
     user_id: int,
     payload: EmployeeUpdate,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(require_task("rbac:manage_users")),
     db: AsyncSession = Depends(get_db),
 ) -> EmployeeResponse:
@@ -366,18 +420,21 @@ async def update_user(
             detail={"error_code": "USER_NOT_FOUND", "user_id": user_id},
         )
 
+    if payload.assigned_role is not None:
+        base_role, resolved_name = await _resolve_role_assignment(
+            db, current_user.tenant_id, payload.assigned_role
+        )
+        await enforce_role_seat_quota(
+            db, current_user.tenant_id, base_role, exclude_user_id=emp.id
+        )
+        emp.role = base_role
+        emp.assigned_role = resolved_name
     if payload.email is not None:
         emp.email = payload.email.strip()
     if payload.masked_contact is not None:
         emp.masked_contact = payload.masked_contact.strip()
     if payload.password:
         emp.password_hash = hash_password(payload.password)
-    if payload.assigned_role is not None:
-        base_role, resolved_name = await _resolve_role_assignment(
-            db, current_user.tenant_id, payload.assigned_role
-        )
-        emp.role = base_role
-        emp.assigned_role = resolved_name
 
     await db.commit()
     await db.refresh(emp)
@@ -389,13 +446,16 @@ async def update_user(
         assigned_role=emp.effective_role,
         email=emp.email,
         masked_contact=emp.masked_contact,
+        onboarding_status=getattr(emp, "onboarding_status", None) or "APPROVED",
     )
 
 
 @router.put("/users/{user_id}/role", response_model=EmployeeResponse)
+@router.patch("/users/{user_id}/role", response_model=EmployeeResponse, include_in_schema=False)
 async def assign_user_role(
     user_id: int,
     payload: EmployeeRoleAssign,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(require_task("rbac:manage_users")),
     db: AsyncSession = Depends(get_db),
 ) -> EmployeeResponse:
@@ -403,6 +463,7 @@ async def assign_user_role(
     return await update_user(
         user_id=user_id,
         payload=EmployeeUpdate(assigned_role=payload.role_name),
+        _onboarding=_onboarding,
         current_user=current_user,
         db=db,
     )
@@ -411,6 +472,7 @@ async def assign_user_role(
 @router.delete("/users/{user_id}")
 async def delete_user(
     user_id: int,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(require_task("rbac:manage_users")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str | int]:

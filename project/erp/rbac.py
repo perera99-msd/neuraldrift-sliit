@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections import Counter
+from typing import Any, Callable, Optional
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+try:
+    from project.config import get_settings
+except ImportError:  # pragma: no cover
+    from config import get_settings  # type: ignore[no-redef]
+
 from .database import get_db
 from .email_service import get_colombo_now
-from .models import Employee, EmployeeRole, RoleDefinition
+from .models import Employee, EmployeeRole, RoleDefinition, SaasTenant
+from .schemas import RoleSeatQuota, TenantSeatQuotaSummary
 
 # ---------------------------------------------------------------------------
 # Assignable Task / Action Catalog
@@ -263,3 +270,129 @@ def require_task(task_key: str) -> Callable[..., Any]:
         return current_user
 
     return _task_guard
+
+
+ROLE_SEAT_ORDER: tuple[EmployeeRole, ...] = (
+    EmployeeRole.ADMIN,
+    EmployeeRole.MANAGER,
+    EmployeeRole.PURCHASING_OFFICER,
+    EmployeeRole.STOREKEEPER,
+    EmployeeRole.CASHIER,
+)
+
+ROLE_HUMAN_LABELS: dict[str, str] = {
+    EmployeeRole.ADMIN.value: "Admin",
+    EmployeeRole.MANAGER.value: "Manager",
+    EmployeeRole.PURCHASING_OFFICER.value: "Purchasing Officer",
+    EmployeeRole.STOREKEEPER.value: "Storekeeper",
+    EmployeeRole.CASHIER.value: "Cashier",
+}
+
+
+async def compute_tenant_seat_quotas(
+    db: AsyncSession,
+    tenant_id: str,
+    *,
+    exclude_user_id: Optional[int] = None,
+) -> TenantSeatQuotaSummary:
+    """Compute per-role seat counts and Base Package limits for `tenant_id`."""
+    settings = get_settings()
+    tenant_row = (
+        await db.execute(select(SaasTenant).where(SaasTenant.id == tenant_id))
+    ).scalar_one_or_none()
+    plan_code = (tenant_row.plan_code if tenant_row and tenant_row.plan_code else "core_full")
+    unlimited = settings.is_platform_owner_tenant(tenant_id)
+    caps = settings.get_tenant_role_seat_caps(tenant_id, plan_code=plan_code)
+
+    role_defs = (
+        await db.execute(select(RoleDefinition).where(RoleDefinition.tenant_id == tenant_id))
+    ).scalars().all()
+    role_base_map: dict[str, str] = {r.name: r.base_role.value for r in role_defs}
+
+    employees = (
+        await db.execute(select(Employee).where(Employee.tenant_id == tenant_id))
+    ).scalars().all()
+
+    counts: Counter[str] = Counter()
+    for emp in employees:
+        if exclude_user_id is not None and emp.id == exclude_user_id:
+            continue
+        eff = emp.effective_role
+        bucket = role_base_map.get(eff, emp.role.value)
+        counts[bucket] += 1
+
+    role_quotas: dict[str, RoleSeatQuota] = {}
+    total_used = 0
+    total_max_accum = 0
+    for r_enum in ROLE_SEAT_ORDER:
+        r_key = r_enum.value
+        used = int(counts.get(r_key, 0))
+        total_used += used
+        cap = caps.get(r_key)
+        if unlimited or cap is None:
+            role_quotas[r_key] = RoleSeatQuota(
+                role=r_enum,
+                used=used,
+                max=None,
+                remaining=None,
+                unlimited=True,
+                at_limit=False,
+            )
+        else:
+            rem = max(0, int(cap) - used)
+            total_max_accum += int(cap)
+            role_quotas[r_key] = RoleSeatQuota(
+                role=r_enum,
+                used=used,
+                max=int(cap),
+                remaining=rem,
+                unlimited=False,
+                at_limit=used >= int(cap),
+            )
+
+    return TenantSeatQuotaSummary(
+        tenant_id=tenant_id,
+        plan_code=plan_code,
+        unlimited=unlimited,
+        total_used=total_used,
+        total_max=None if unlimited else total_max_accum,
+        role_quotas=role_quotas,
+    )
+
+
+async def enforce_role_seat_quota(
+    db: AsyncSession,
+    tenant_id: str,
+    target_base_role: EmployeeRole,
+    *,
+    exclude_user_id: Optional[int] = None,
+    additional_needed: int = 1,
+) -> TenantSeatQuotaSummary:
+    """Raise HTTP 409 `PLAN_SEAT_LIMIT_REACHED` if adding `additional_needed` seats exceeds tenant's role cap."""
+    summary = await compute_tenant_seat_quotas(
+        db, tenant_id, exclude_user_id=exclude_user_id
+    )
+    if summary.unlimited:
+        return summary
+
+    quota = summary.role_quotas.get(target_base_role.value)
+    if quota is not None and not quota.unlimited and quota.max is not None:
+        if quota.used + additional_needed > quota.max:
+            human_label = ROLE_HUMAN_LABELS.get(target_base_role.value, target_base_role.value)
+            plural = "" if quota.max == 1 else "s"
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "PLAN_SEAT_LIMIT_REACHED",
+                    "error_code": "PLAN_SEAT_LIMIT_REACHED",
+                    "role": target_base_role.value,
+                    "used": quota.used,
+                    "max": quota.max,
+                    "plan_code": summary.plan_code,
+                    "message": (
+                        f"Base package allows at most {quota.max} {human_label} account{plural} "
+                        f"per business tenant (currently {quota.used}/{quota.max})."
+                    ),
+                },
+            )
+    return summary

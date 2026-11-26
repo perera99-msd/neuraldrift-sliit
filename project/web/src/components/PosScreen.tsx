@@ -28,6 +28,7 @@ import {
   CreditCard,
   Delete,
   Loader2,
+  Lock,
   Minus,
   Package,
   PauseCircle,
@@ -401,6 +402,7 @@ interface PosScreenProps {
   activeUsername?: string;
   token: string | null;
   isOnline: boolean;
+  isOnboardingLocked?: boolean;
   items: ERPItem[];
   onItemsUpdated: (updated: ERPItem[]) => void;
   onLowStockTriggered: (sku: string, stockQty: number, reorderPoint: number) => void;
@@ -413,6 +415,7 @@ export function PosScreen({
   activeUsername,
   token,
   isOnline,
+  isOnboardingLocked = false,
   items,
   onLowStockTriggered,
   onWorkflowCompleted,
@@ -957,14 +960,14 @@ export function PosScreen({
 
   const keyAction = (k: string) => {
     if (k === "F1") scanInputRef.current?.focus();
-    if (k === "F2" && cart.length > 0) setShowPaymentModal(true);
+    if (k === "F2" && cart.length > 0 && !isOnboardingLocked) setShowPaymentModal(true);
     if (k === "F3") setAgentMode((p) => !p);
     if (k === "F5") fetchCatalog();
-    if (k === "F9") handleHoldBill();
+    if (k === "F9" && !isOnboardingLocked) handleHoldBill();
     if (k === "F10") handleClearScreen();
   };
 
-  const chargeDisabled = cart.length === 0 || checkoutLoading;
+  const chargeDisabled = isOnboardingLocked || cart.length === 0 || checkoutLoading;
   const discountChips = [0, 2, 5, 10].filter((d) => d <= DISCOUNT_POLICY_MAX_PCT);
 
   // ── Render ──
@@ -1073,10 +1076,20 @@ export function PosScreen({
                 />
                 <button
                   onClick={handleAgentSubmit}
-                  disabled={agentLoading || !agentInput.trim()}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+                  disabled={isOnboardingLocked || agentLoading || !agentInput.trim()}
+                  title={
+                    isOnboardingLocked
+                      ? "Locked until Zentio Admin approves your business account."
+                      : undefined
+                  }
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {agentLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Send
+                  {isOnboardingLocked ? (
+                    <Lock className="h-4 w-4" />
+                  ) : agentLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : null}{" "}
+                  Send
                 </button>
               </div>
               {agentResponse && (
@@ -1435,11 +1448,15 @@ export function PosScreen({
             <div className={`${compact ? "mt-2.5" : "mt-3"} flex gap-2`}>
               <button
                 onClick={handleHoldBill}
-                disabled={cart.length === 0}
-                className="flex h-11 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-40"
-                title="F9"
+                disabled={isOnboardingLocked || cart.length === 0}
+                className="flex h-11 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
+                title={
+                  isOnboardingLocked
+                    ? "Locked until Zentio Admin approves your business account."
+                    : "F9"
+                }
               >
-                <PauseCircle className="h-4 w-4" /> Hold
+                {isOnboardingLocked ? <Lock className="h-4 w-4" /> : <PauseCircle className="h-4 w-4" />} Hold
               </button>
               <button
                 onClick={handleClearScreen}
@@ -1454,9 +1471,17 @@ export function PosScreen({
                 disabled={chargeDisabled}
                 whileTap={reduce || chargeDisabled ? undefined : { scale: 0.98 }}
                 className="group relative flex h-11 flex-1 items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-blue-700 to-blue-600 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(29,78,216,0.8)] transition hover:from-blue-800 hover:to-blue-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
-                title="F2"
+                title={
+                  isOnboardingLocked
+                    ? "Locked until Zentio Admin approves your business account."
+                    : "F2"
+                }
               >
-                {checkoutLoading ? (
+                {isOnboardingLocked ? (
+                  <>
+                    <Lock className="h-4 w-4" /> Locked (Pending Approval)
+                  </>
+                ) : checkoutLoading ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" /> Processing
                   </>

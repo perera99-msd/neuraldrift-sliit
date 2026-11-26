@@ -95,6 +95,9 @@ class Employee(Base):
     username: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
     role: Mapped[EmployeeRole] = mapped_column(_enum_type(EmployeeRole), nullable=False, index=True)
     assigned_role: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    onboarding_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="APPROVED", index=True
+    )
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     email: Mapped[str] = mapped_column(String(200), nullable=False, default="", index=True)
     masked_contact: Mapped[str] = mapped_column(String(120), nullable=False, default="")
@@ -401,3 +404,27 @@ class RoleDefinition(Base):
     tasks_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class SaasTenant(Base):
+    """Multi-tenant SaaS workspace registration, branding, and approval lifecycle."""
+
+    __tablename__ = "saas_tenants"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    business_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    owner_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    contact_email: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    business_phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    business_address: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    industry: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    logo_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    plan_code: Mapped[str] = mapped_column(String(64), nullable=False, default="core_full")
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="PENDING_APPROVAL", index=True
+    )
+    decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)

@@ -23,7 +23,7 @@ from .email_service import (
     read_login_email_logs,
     send_login_notification_email,
 )
-from .models import Employee, EmployeeRole
+from .models import Employee, EmployeeRole, SaasTenant
 from .schemas import (
     EmployeeResponse,
     LoginEmailDispatchStatus,
@@ -119,6 +119,35 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"error_code": "USER_NOT_FOUND", "message": "Authenticated user no longer exists."},
         )
+
+    tenant_status, business_name, _ = await resolve_tenant_context(db, employee.tenant_id)
+    user_onboarding = (getattr(employee, "onboarding_status", None) or "APPROVED").upper()
+    if tenant_status == "SUSPENDED":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "TENANT_SUSPENDED",
+                "error_code": "TENANT_SUSPENDED",
+                "tenant_status": "SUSPENDED",
+                "message": (
+                    f"Business workspace '{business_name}' has been suspended/disabled by Zentio Admin. "
+                    "Please contact Zentio Platform Support to re-enable access."
+                ),
+            },
+        )
+    if tenant_status == "REJECTED" or user_onboarding == "REJECTED":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "TENANT_REJECTED",
+                "error_code": "TENANT_REJECTED",
+                "tenant_status": tenant_status,
+                "onboarding_status": user_onboarding,
+                "message": (
+                    f"Business registration for '{business_name}' was rejected by Zentio Admin."
+                ),
+            },
+        )
     return employee
 
 
@@ -153,6 +182,61 @@ def can_view_cost(role: EmployeeRole) -> bool:
     )
 
 
+ONBOARDING_PENDING_MESSAGE = (
+    "Your business account is awaiting Zentio Admin approval. "
+    "You can view the entire system, while action buttons remain locked until approved."
+)
+
+
+async def resolve_tenant_context(
+    db: AsyncSession, tenant_id: str
+) -> tuple[str, str, Optional[str]]:
+    """Return `(tenant_status, business_name, logo_url)` for `tenant_id`."""
+    row = (
+        await db.execute(select(SaasTenant).where(SaasTenant.id == tenant_id))
+    ).scalar_one_or_none()
+    if row is None:
+        default_name = (
+            "Zentio Demo Retail Enterprise"
+            if tenant_id == get_settings().DEFAULT_TENANT_ID
+            else tenant_id
+        )
+        return "ACTIVE", default_name, "/zentio-mark.svg"
+    return (
+        (row.status or "ACTIVE").upper(),
+        row.business_name or tenant_id,
+        row.logo_url or "/zentio-mark.svg",
+    )
+
+
+async def ensure_approved_onboarding(
+    current_user: Employee, db: AsyncSession
+) -> Employee:
+    """Block write/mutation actions for accounts or tenants not yet approved."""
+    user_onboarding = (getattr(current_user, "onboarding_status", None) or "APPROVED").upper()
+    tenant_status, _, _ = await resolve_tenant_context(db, current_user.tenant_id)
+    if user_onboarding != "APPROVED" or tenant_status != "ACTIVE":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "ONBOARDING_PENDING_APPROVAL",
+                "error_code": "ONBOARDING_PENDING_APPROVAL",
+                "onboarding_status": user_onboarding,
+                "tenant_status": tenant_status,
+                "message": ONBOARDING_PENDING_MESSAGE,
+            },
+        )
+    return current_user
+
+
+async def require_approved_onboarding(
+    current_user: Employee = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Employee:
+    """FastAPI dependency blocking all write/action mutations until SaaS onboarding is approved."""
+    return await ensure_approved_onboarding(current_user, db)
+
+
 @router.post("/login", response_model=TokenResponse)
 async def login(
     payload: LoginRequest,
@@ -183,6 +267,35 @@ async def login(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"error_code": "INVALID_CREDENTIALS", "message": "Invalid username or password."},
+        )
+
+    tenant_status, business_name, logo_url = await resolve_tenant_context(db, employee.tenant_id)
+    user_onboarding = (getattr(employee, "onboarding_status", None) or "APPROVED").upper()
+    if tenant_status == "SUSPENDED":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "TENANT_SUSPENDED",
+                "error_code": "TENANT_SUSPENDED",
+                "tenant_status": "SUSPENDED",
+                "message": (
+                    f"Business workspace '{business_name}' is currently suspended/disabled by Zentio Admin. "
+                    "Sign-in is blocked until your workspace is re-enabled."
+                ),
+            },
+        )
+    if tenant_status == "REJECTED" or user_onboarding == "REJECTED":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "TENANT_REJECTED",
+                "error_code": "TENANT_REJECTED",
+                "tenant_status": tenant_status,
+                "onboarding_status": user_onboarding,
+                "message": (
+                    f"Business registration for '{business_name}' was rejected by Zentio Admin."
+                ),
+            },
         )
 
     settings = get_settings()
@@ -225,6 +338,10 @@ async def login(
         username=employee.username,
         email=recipient_email,
         email_notification=LoginEmailDispatchStatus(**email_result),
+        onboarding_status=user_onboarding,
+        tenant_status=tenant_status,
+        business_name=business_name,
+        logo_url=logo_url,
     )
 
 
@@ -258,8 +375,15 @@ async def get_login_email_logs(
 
 
 @router.get("/me", response_model=EmployeeResponse)
-async def get_me(current_user: Employee = Depends(get_current_user)) -> EmployeeResponse:
-    """Return the authenticated employee profile without sensitive fields."""
+async def get_me(
+    current_user: Employee = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeResponse:
+    """Return the authenticated employee profile and live SaaS onboarding status."""
+    tenant_status, business_name, logo_url = await resolve_tenant_context(
+        db, current_user.tenant_id
+    )
+    user_onboarding = (getattr(current_user, "onboarding_status", None) or "APPROVED").upper()
     return EmployeeResponse(
         id=current_user.id,
         tenant_id=current_user.tenant_id,
@@ -268,6 +392,10 @@ async def get_me(current_user: Employee = Depends(get_current_user)) -> Employee
         assigned_role=current_user.effective_role,
         email=current_user.email,
         masked_contact=current_user.masked_contact,
+        onboarding_status=user_onboarding,
+        tenant_status=tenant_status,
+        business_name=business_name,
+        logo_url=logo_url,
     )
 
 
@@ -276,13 +404,21 @@ async def get_my_permissions(
     current_user: Employee = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return the authenticated user's effective role and assigned task permissions."""
+    """Return the authenticated user's effective role, permissions, and onboarding state."""
     from .rbac import get_user_tasks
 
     tasks = await get_user_tasks(db, current_user)
+    tenant_status, business_name, logo_url = await resolve_tenant_context(
+        db, current_user.tenant_id
+    )
+    user_onboarding = (getattr(current_user, "onboarding_status", None) or "APPROVED").upper()
     return {
         "username": current_user.username,
         "role": current_user.role.value,
         "assigned_role": current_user.effective_role,
         "permissions": tasks,
+        "onboarding_status": user_onboarding,
+        "tenant_status": tenant_status,
+        "business_name": business_name,
+        "logo_url": logo_url,
     }

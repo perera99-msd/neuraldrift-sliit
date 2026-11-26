@@ -5,7 +5,14 @@ export type Role =
   | "Manager"
   | "Admin";
 
-export type TabId = "dashboard" | "pos" | "inventory" | "approvals" | "traces" | "rbac";
+export type TabId =
+  | "dashboard"
+  | "pos"
+  | "inventory"
+  | "approvals"
+  | "traces"
+  | "rbac"
+  | "saas_tenants";
 
 export interface LlmFailoverAttempt {
   slot?: string;
@@ -89,6 +96,77 @@ export interface AuthSession {
   online: boolean;
   email?: string;
   emailNotification?: LoginEmailDispatchStatus | null;
+  onboarding_status?: string;
+  tenant_status?: string;
+  business_name?: string;
+  logo_url?: string | null;
+}
+
+export interface SaasPlan {
+  code: string;
+  name: string;
+  tagline: string;
+  price_label: string;
+  billing_period: string;
+  badge: string;
+  available: boolean;
+  coming_soon: boolean;
+  highlighted?: boolean;
+  features: string[];
+}
+
+export type SaasLifecycleDecision =
+  | "APPROVE"
+  | "REJECT"
+  | "DISABLE"
+  | "SUSPEND"
+  | "ENABLE"
+  | "ACTIVATE";
+
+export interface RoleSeatQuota {
+  role: Role;
+  used: number;
+  max: number | null;
+  remaining: number | null;
+  unlimited: boolean;
+  at_limit: boolean;
+}
+
+export interface TenantSeatQuotaSummary {
+  tenant_id: string;
+  plan_code: string;
+  unlimited: boolean;
+  total_used: number;
+  total_max: number | null;
+  role_quotas: Record<string, RoleSeatQuota>;
+}
+
+export interface SaasTenantRegistration {
+  id: string;
+  slug: string;
+  business_name: string;
+  owner_name: string;
+  contact_email: string;
+  business_phone?: string | null;
+  business_address?: string | null;
+  industry?: string | null;
+  logo_url?: string | null;
+  plan_code: string;
+  status: string;
+  decision_note?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  created_at: string;
+  seat_counts?: Record<string, number>;
+  seat_limits?: Record<string, number | null>;
+  unlimited_seats?: boolean;
+  total_users?: number;
+  max_total_users?: number | null;
+}
+
+export interface SaasTenantDetail extends SaasTenantRegistration {
+  users: EmployeeAccount[];
+  role_quotas?: Record<string, RoleSeatQuota>;
 }
 
 export interface TaskCatalogItem {
@@ -119,6 +197,7 @@ export interface EmployeeAccount {
   assigned_role: string;
   email: string;
   masked_contact: string;
+  onboarding_status?: string;
 }
 
 export interface PurchaseOrderLine {

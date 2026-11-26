@@ -51,6 +51,7 @@ interface LoginPortalProps {
     options?: { tenantId?: string }
   ) => Promise<string | null>;
   onOfflineDemo: (role: Role) => void;
+  onBackToStorefront?: () => void;
 }
 
 const DEMO_PASSWORD = "password123";
@@ -374,6 +375,7 @@ export function LoginPortal({
   onRetryHealth,
   onSignIn,
   onOfflineDemo,
+  onBackToStorefront,
 }: LoginPortalProps) {
   const reduce = useReducedMotion();
   const defaultTenant =
@@ -438,12 +440,22 @@ export function LoginPortal({
           <div className="absolute -bottom-32 -left-20 h-72 w-72 rounded-full bg-teal-200/30 blur-3xl" />
           <div className="absolute right-0 top-0 h-64 w-64 opacity-70 [background-image:radial-gradient(#93c5fd_1px,transparent_1px)] [background-size:18px_18px] [mask-image:radial-gradient(circle_at_top_right,black,transparent_70%)]" />
         </div>
-        <header className="relative z-10 flex items-center justify-between">
+        <header className="relative z-10 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <BrandMark size={34} />
             <span className="text-[17px] font-bold tracking-tight text-slate-900">Zentio ERP</span>
           </div>
-          <span className="text-xs text-slate-500">Retail &amp; supply chain platform</span>
+          {onBackToStorefront ? (
+            <button
+              type="button"
+              onClick={onBackToStorefront}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
+            >
+              ← Plans &amp; Business Sign-Up
+            </button>
+          ) : (
+            <span className="text-xs text-slate-500">Retail &amp; supply chain platform</span>
+          )}
         </header>
 
         <div className="relative z-10 flex flex-1 items-center">
