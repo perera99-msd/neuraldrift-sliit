@@ -76,7 +76,8 @@ class EmployeeBase(BaseModel):
 
     tenant_id: str = "tenant_demo"
     username: str = Field(min_length=2, max_length=120)
-    role: EmployeeRole
+    role: EmployeeRole = EmployeeRole.CASHIER
+    assigned_role: str = ""
     email: str = ""
     masked_contact: str = ""
 
@@ -87,12 +88,70 @@ class EmployeeCreate(EmployeeBase):
     password: str = Field(min_length=6, max_length=128)
 
 
+class EmployeeUpdate(BaseModel):
+    """Request payload for updating an existing employee account."""
+
+    email: Optional[str] = Field(default=None, max_length=200)
+    masked_contact: Optional[str] = Field(default=None, max_length=120)
+    password: Optional[str] = Field(default=None, min_length=6, max_length=128)
+    assigned_role: Optional[str] = Field(default=None, max_length=64)
+
+
+class EmployeeRoleAssign(BaseModel):
+    """Payload to assign a system or custom role to an employee."""
+
+    role_name: str = Field(min_length=1, max_length=64)
+
+
 class EmployeeResponse(EmployeeBase):
     """Public employee representation returned by API endpoints."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+
+
+class TaskCatalogItem(BaseModel):
+    """Metadata describing an assignable RBAC task/action."""
+
+    key: str
+    label: str
+    group: str
+    description: str
+
+
+class RoleCreate(BaseModel):
+    """Payload to create a new custom RBAC role."""
+
+    name: str = Field(min_length=2, max_length=64)
+    description: str = Field(default="", max_length=255)
+    base_role: EmployeeRole = EmployeeRole.CASHIER
+    tasks: List[str] = Field(default_factory=list)
+
+
+class RoleUpdate(BaseModel):
+    """Payload to update a role's description or assigned tasks."""
+
+    description: Optional[str] = Field(default=None, max_length=255)
+    base_role: Optional[EmployeeRole] = None
+    tasks: Optional[List[str]] = None
+
+
+class RoleResponse(BaseModel):
+    """Persisted RBAC role with assigned tasks and user count."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    name: str
+    description: str
+    base_role: EmployeeRole
+    is_system: bool
+    tasks_json: List[str] = Field(default_factory=list)
+    user_count: int = 0
+    created_at: datetime
+    updated_at: datetime
 
 
 class LoginRequest(BaseModel):
@@ -127,6 +186,8 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     role: EmployeeRole
+    assigned_role: str = ""
+    permissions: List[str] = Field(default_factory=list)
     tenant_id: str
     username: str
 

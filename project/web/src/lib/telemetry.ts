@@ -66,4 +66,5 @@ export const TAB_TITLES: Record<string, { title: string; subtitle: string }> = {
   inventory: { title: "Stock & GRN", subtitle: "Inventory and goods receipt" },
   approvals: { title: "Approvals & POs", subtitle: "Human-in-the-loop queue" },
   traces: { title: "Agent Traces", subtitle: "Inter-agent execution log" },
+  rbac: { title: "Role & Access", subtitle: "Roles, task permissions & user CRUD" },
 };

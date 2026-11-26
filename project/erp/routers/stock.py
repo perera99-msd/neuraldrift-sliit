@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import can_view_cost, get_current_user, require_roles
 from ..database import get_db
+from ..rbac import require_task, user_has_task
 from ..models import Employee, EmployeeRole, Item, MovementType, StockMovement
 from ..schemas import (
     ItemCashierResponse,
@@ -36,7 +37,7 @@ async def list_stock_items(
     stmt = stmt.order_by(Item.id).offset(offset).limit(limit)
     items = (await db.execute(stmt)).scalars().all()
 
-    if can_view_cost(current_user.role):
+    if await user_has_task(db, current_user, "inventory:view_cost"):
         return [ItemResponse.model_validate(item) for item in items]
     return [ItemCashierResponse.model_validate(item) for item in items]
 
@@ -58,7 +59,7 @@ async def get_stock_item_by_sku(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"error_code": "ITEM_NOT_FOUND", "sku": sku},
         )
-    if can_view_cost(current_user.role):
+    if await user_has_task(db, current_user, "inventory:view_cost"):
         return ItemResponse.model_validate(item)
     return ItemCashierResponse.model_validate(item)
 
@@ -96,7 +97,7 @@ async def list_stock_movements(
 )
 async def create_stock_adjustment(
     payload: StockAdjustmentCreate,
-    current_user: Employee = Depends(require_roles(EmployeeRole.MANAGER, EmployeeRole.ADMIN)),
+    current_user: Employee = Depends(require_task("inventory:adjust_stock")),
     db: AsyncSession = Depends(get_db),
 ) -> StockMovement:
     """Apply a Manager/Admin stock adjustment while blocking negative resulting stock."""
