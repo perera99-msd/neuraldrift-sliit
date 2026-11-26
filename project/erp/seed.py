@@ -9,7 +9,7 @@ import random
 from typing import Any
 
 from faker import Faker
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
@@ -31,6 +31,8 @@ from .models import (
     POLine,
     PurchaseOrder,
     PurchaseOrderStatus,
+    RoleDefinition,
+    SaasTenant,
     Sale,
     SaleLine,
     StockMovement,
@@ -79,9 +81,45 @@ async def _clear_tenant_data(session: AsyncSession, tenant_id: str) -> None:
         PurchaseOrder,
         Item,
         Supplier,
+        RoleDefinition,
         Employee,
     ):
         await session.execute(delete(model).where(model.tenant_id == tenant_id))
+    await session.execute(delete(SaasTenant).where(SaasTenant.id == tenant_id))
+
+
+async def _upsert_default_saas_tenant(
+    session: AsyncSession, tenant_id: str, created_at: datetime
+) -> None:
+    """Idempotently ensure the seeded demo tenant exists as ACTIVE in `saas_tenants`."""
+    existing_tenant = (
+        await session.execute(select(SaasTenant).where(SaasTenant.id == tenant_id))
+    ).scalar_one_or_none()
+    slug = tenant_id.lower().replace("_", "-")
+    if existing_tenant is None:
+        session.add(
+            SaasTenant(
+                id=tenant_id,
+                slug=slug,
+                business_name="Zentio Demo Retail Enterprise",
+                owner_name="Zentio Platform Admin",
+                contact_email="colombomc09@gmail.com",
+                business_phone="+94 11 234 5678",
+                business_address="No. 42, Innovation Way, Colombo 03, Sri Lanka",
+                industry="Retail & Distribution",
+                logo_url="/zentio-mark.svg",
+                plan_code="core_full",
+                status="ACTIVE",
+                approved_at=created_at,
+                approved_by="system_seed",
+                created_at=created_at,
+            )
+        )
+    else:
+        existing_tenant.status = "ACTIVE"
+        existing_tenant.plan_code = existing_tenant.plan_code or "core_full"
+        if not existing_tenant.logo_url:
+            existing_tenant.logo_url = "/zentio-mark.svg"
 
 
 async def seed_database(
@@ -111,12 +149,16 @@ async def seed_database(
             )
         ).scalar_one_or_none()
         if existing is not None:
+            await _upsert_default_saas_tenant(session, active_tenant, anchor_time)
+            await session.commit()
             return {
                 "seeded": False,
                 "skipped": True,
                 "scale": scale,
                 "tenant_id": active_tenant,
             }
+
+    await _upsert_default_saas_tenant(session, active_tenant, anchor_time)
 
     rng = random.Random(seed)
     fake = Faker()
@@ -129,6 +171,7 @@ async def seed_database(
             "id": 1,
             "tenant_id": active_tenant,
             "username": "cashier1",
+            "email": "cashier1@zentio-erp.io",
             "role": EmployeeRole.CASHIER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1001",
@@ -137,6 +180,7 @@ async def seed_database(
             "id": 2,
             "tenant_id": active_tenant,
             "username": "storekeeper1",
+            "email": "storekeeper1@zentio-erp.io",
             "role": EmployeeRole.STOREKEEPER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1002",
@@ -145,6 +189,7 @@ async def seed_database(
             "id": 3,
             "tenant_id": active_tenant,
             "username": "purchasing1",
+            "email": "purchasing1@zentio-erp.io",
             "role": EmployeeRole.PURCHASING_OFFICER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1003",
@@ -153,6 +198,7 @@ async def seed_database(
             "id": 4,
             "tenant_id": active_tenant,
             "username": "manager1",
+            "email": "manager1@zentio-erp.io",
             "role": EmployeeRole.MANAGER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1004",
@@ -161,6 +207,7 @@ async def seed_database(
             "id": 5,
             "tenant_id": active_tenant,
             "username": "admin1",
+            "email": "colombomc09@gmail.com",
             "role": EmployeeRole.ADMIN,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1005",
@@ -771,6 +818,30 @@ async def seed_database(
     await _insert_in_chunks(session, Sale, sale_rows)
     await _insert_in_chunks(session, SaleLine, sale_line_rows)
     await _insert_in_chunks(session, StockMovement, movement_rows)
+
+    # Synchronize PostgreSQL SERIAL sequences after explicit primary-key seeding
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        for tbl in (
+            "employees",
+            "suppliers",
+            "items",
+            "purchase_orders",
+            "po_lines",
+            "goods_received_notes",
+            "grn_lines",
+            "sales",
+            "sale_lines",
+            "stock_movements",
+        ):
+            await session.execute(
+                text(
+                    f"SELECT setval(pg_get_serial_sequence('{tbl}', 'id'), "
+                    f"COALESCE((SELECT MAX(id) FROM {tbl}), 1), "
+                    f"(SELECT MAX(id) FROM {tbl}) IS NOT NULL)"
+                )
+            )
+
     await session.commit()
 
     counts = {

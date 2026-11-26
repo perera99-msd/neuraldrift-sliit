@@ -1,0 +1,398 @@
+"""Dynamic Role-Based Action Management (RBAC) task catalog and enforcement."""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any, Callable, Optional
+
+from fastapi import Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+try:
+    from project.config import get_settings
+except ImportError:  # pragma: no cover
+    from config import get_settings  # type: ignore[no-redef]
+
+from .database import get_db
+from .email_service import get_colombo_now
+from .models import Employee, EmployeeRole, RoleDefinition, SaasTenant
+from .schemas import RoleSeatQuota, TenantSeatQuotaSummary
+
+# ---------------------------------------------------------------------------
+# Assignable Task / Action Catalog
+# ---------------------------------------------------------------------------
+
+TASK_CATALOG: list[dict[str, str]] = [
+    {
+        "key": "dashboard:view",
+        "label": "View Overview Dashboard",
+        "group": "General",
+        "description": "Access workspace KPIs, health telemetry, and overview charts.",
+    },
+    {
+        "key": "pos:checkout",
+        "label": "POS Sale & Checkout",
+        "group": "POS",
+        "description": "Scan items, apply policy discounts, process payments, and complete sales.",
+    },
+    {
+        "key": "pos:void_sale",
+        "label": "Void POS Sale",
+        "group": "POS",
+        "description": "Void completed POS transactions and restore stock.",
+    },
+    {
+        "key": "pos:view_sales",
+        "label": "View Sales & Print Receipts",
+        "group": "POS",
+        "description": "Browse saved DB sales history and print/reprint X-Printer bills.",
+    },
+    {
+        "key": "pos:agent",
+        "label": "POS AI Agent (W1)",
+        "group": "POS",
+        "description": "Run natural-language POS checkout and queries via W1 POS Agent.",
+    },
+    {
+        "key": "inventory:view",
+        "label": "View Stock & Catalog",
+        "group": "Inventory",
+        "description": "View item catalog, stock levels, and reorder thresholds.",
+    },
+    {
+        "key": "inventory:view_cost",
+        "label": "View Cost & Supplier Pricing",
+        "group": "Inventory",
+        "description": "View unit_cost, PO unit prices, and supplier margins.",
+    },
+    {
+        "key": "inventory:grn_receive",
+        "label": "Receive Goods (GRN)",
+        "group": "Inventory",
+        "description": "Record Goods Received Notes against approved purchase orders.",
+    },
+    {
+        "key": "inventory:adjust_stock",
+        "label": "Adjust Stock Levels",
+        "group": "Inventory",
+        "description": "Perform manual stock quantity adjustments and audit corrections.",
+    },
+    {
+        "key": "po:view",
+        "label": "View Purchase Orders",
+        "group": "Purchasing & Approvals",
+        "description": "View supplier purchase orders and order status.",
+    },
+    {
+        "key": "po:create",
+        "label": "Create Purchase Orders",
+        "group": "Purchasing & Approvals",
+        "description": "Draft and submit new supplier purchase orders.",
+    },
+    {
+        "key": "po:approve",
+        "label": "Approve POs & HITL Queue",
+        "group": "Purchasing & Approvals",
+        "description": "Approve or reject purchase orders and human-in-the-loop proposals.",
+    },
+    {
+        "key": "traces:view",
+        "label": "View Live Agent Traces",
+        "group": "Observability",
+        "description": "Inspect multi-agent execution traces and LLM telemetry.",
+    },
+    {
+        "key": "rbac:manage_roles",
+        "label": "Manage Roles & Assign Tasks",
+        "group": "Administration",
+        "description": "Create/edit custom roles and assign or revoke action tasks.",
+    },
+    {
+        "key": "rbac:manage_users",
+        "label": "Manage Users (CRUD & Roles)",
+        "group": "Administration",
+        "description": "Create, edit, delete users and assign roles to accounts.",
+    },
+]
+
+ALL_TASK_KEYS: frozenset[str] = frozenset(t["key"] for t in TASK_CATALOG)
+
+DEFAULT_ROLE_DESCRIPTIONS: dict[str, str] = {
+    EmployeeRole.CASHIER.value: "POS sales & stock check only (unit_cost hidden, 10% max discount)",
+    EmployeeRole.STOREKEEPER.value: "Warehouse GRN receiving & PO quantities (unit_cost & unit_price hidden)",
+    EmployeeRole.PURCHASING_OFFICER.value: "Suppliers, cost prices, POs & approvals <= $1,000 + PO amendments",
+    EmployeeRole.MANAGER.value: "Full operational visibility, W3 anomaly audits & high-value approvals",
+    EmployeeRole.ADMIN.value: "Full tenant control, user/role management & audit oversight",
+}
+
+DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
+    EmployeeRole.CASHIER.value: [
+        "dashboard:view",
+        "pos:checkout",
+        "pos:void_sale",
+        "pos:view_sales",
+        "pos:agent",
+        "inventory:view",
+    ],
+    EmployeeRole.STOREKEEPER.value: [
+        "dashboard:view",
+        "inventory:view",
+        "inventory:grn_receive",
+        "po:view",
+    ],
+    EmployeeRole.PURCHASING_OFFICER.value: [
+        "dashboard:view",
+        "pos:view_sales",
+        "inventory:view",
+        "inventory:view_cost",
+        "po:view",
+        "po:create",
+        "po:approve",
+        "traces:view",
+    ],
+    EmployeeRole.MANAGER.value: [
+        "dashboard:view",
+        "pos:checkout",
+        "pos:void_sale",
+        "pos:view_sales",
+        "pos:agent",
+        "inventory:view",
+        "inventory:view_cost",
+        "inventory:grn_receive",
+        "inventory:adjust_stock",
+        "po:view",
+        "po:create",
+        "po:approve",
+        "traces:view",
+    ],
+    EmployeeRole.ADMIN.value: [t["key"] for t in TASK_CATALOG],
+}
+
+
+def sanitize_tasks(raw_tasks: list[str] | None) -> list[str]:
+    """Keep only valid catalog task keys in deterministic catalog order."""
+    if not raw_tasks:
+        return []
+    wanted = {str(t).strip() for t in raw_tasks if str(t).strip() in ALL_TASK_KEYS}
+    return [t["key"] for t in TASK_CATALOG if t["key"] in wanted]
+
+
+async def ensure_default_roles(db: AsyncSession, tenant_id: str) -> list[RoleDefinition]:
+    """Idempotently seed the 5 built-in system roles for a tenant."""
+    existing_rows = (
+        await db.execute(
+            select(RoleDefinition).where(RoleDefinition.tenant_id == tenant_id)
+        )
+    ).scalars().all()
+    by_name = {r.name: r for r in existing_rows}
+
+    created = False
+    now = get_colombo_now()
+    for role_enum in EmployeeRole:
+        if role_enum.value not in by_name:
+            row = RoleDefinition(
+                tenant_id=tenant_id,
+                name=role_enum.value,
+                description=DEFAULT_ROLE_DESCRIPTIONS.get(role_enum.value, ""),
+                base_role=role_enum,
+                is_system=True,
+                tasks_json=list(DEFAULT_ROLE_TASKS.get(role_enum.value, [])),
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(row)
+            by_name[role_enum.value] = row
+            created = True
+
+    if created:
+        await db.commit()
+        existing_rows = (
+            await db.execute(
+                select(RoleDefinition)
+                .where(RoleDefinition.tenant_id == tenant_id)
+                .order_by(RoleDefinition.is_system.desc(), RoleDefinition.id.asc())
+            )
+        ).scalars().all()
+    return list(existing_rows)
+
+
+async def get_role_tasks(db: AsyncSession, tenant_id: str, role_name: str) -> list[str]:
+    """Return the assigned task keys for `role_name` in `tenant_id`."""
+    row = (
+        await db.execute(
+            select(RoleDefinition).where(
+                RoleDefinition.tenant_id == tenant_id,
+                RoleDefinition.name == role_name,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is not None:
+        return list(row.tasks_json or [])
+    return list(DEFAULT_ROLE_TASKS.get(role_name, []))
+
+
+async def get_user_tasks(db: AsyncSession, employee: Employee) -> list[str]:
+    """Return the effective list of task keys assigned to an employee's role."""
+    role_name = employee.effective_role
+    return await get_role_tasks(db, employee.tenant_id, role_name)
+
+
+async def user_has_task(db: AsyncSession, employee: Employee, task_key: str) -> bool:
+    """Return True if the employee's assigned role grants `task_key`."""
+    tasks = await get_user_tasks(db, employee)
+    return task_key in tasks
+
+
+def require_task(task_key: str) -> Callable[..., Any]:
+    """FastAPI dependency factory enforcing that the user's assigned role has `task_key`."""
+    from .auth import get_current_user
+
+    async def _task_guard(
+        current_user: Employee = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db),
+    ) -> Employee:
+        tasks = await get_user_tasks(db, current_user)
+        if task_key not in tasks:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "error_code": "PERMISSION_DENIED",
+                    "rbac_code": "RBAC_ROLE_VIOLATION",
+                    "task_code": "TASK_NOT_ASSIGNED",
+                    "role": current_user.effective_role,
+                    "required_task": task_key,
+                    "message": (
+                        f"Role '{current_user.effective_role}' does not have task '{task_key}' assigned."
+                    ),
+                },
+            )
+        return current_user
+
+    return _task_guard
+
+
+ROLE_SEAT_ORDER: tuple[EmployeeRole, ...] = (
+    EmployeeRole.ADMIN,
+    EmployeeRole.MANAGER,
+    EmployeeRole.PURCHASING_OFFICER,
+    EmployeeRole.STOREKEEPER,
+    EmployeeRole.CASHIER,
+)
+
+ROLE_HUMAN_LABELS: dict[str, str] = {
+    EmployeeRole.ADMIN.value: "Admin",
+    EmployeeRole.MANAGER.value: "Manager",
+    EmployeeRole.PURCHASING_OFFICER.value: "Purchasing Officer",
+    EmployeeRole.STOREKEEPER.value: "Storekeeper",
+    EmployeeRole.CASHIER.value: "Cashier",
+}
+
+
+async def compute_tenant_seat_quotas(
+    db: AsyncSession,
+    tenant_id: str,
+    *,
+    exclude_user_id: Optional[int] = None,
+) -> TenantSeatQuotaSummary:
+    """Compute per-role seat counts and Base Package limits for `tenant_id`."""
+    settings = get_settings()
+    tenant_row = (
+        await db.execute(select(SaasTenant).where(SaasTenant.id == tenant_id))
+    ).scalar_one_or_none()
+    plan_code = (tenant_row.plan_code if tenant_row and tenant_row.plan_code else "core_full")
+    unlimited = settings.is_platform_owner_tenant(tenant_id)
+    caps = settings.get_tenant_role_seat_caps(tenant_id, plan_code=plan_code)
+
+    role_defs = (
+        await db.execute(select(RoleDefinition).where(RoleDefinition.tenant_id == tenant_id))
+    ).scalars().all()
+    role_base_map: dict[str, str] = {r.name: r.base_role.value for r in role_defs}
+
+    employees = (
+        await db.execute(select(Employee).where(Employee.tenant_id == tenant_id))
+    ).scalars().all()
+
+    counts: Counter[str] = Counter()
+    for emp in employees:
+        if exclude_user_id is not None and emp.id == exclude_user_id:
+            continue
+        eff = emp.effective_role
+        bucket = role_base_map.get(eff, emp.role.value)
+        counts[bucket] += 1
+
+    role_quotas: dict[str, RoleSeatQuota] = {}
+    total_used = 0
+    total_max_accum = 0
+    for r_enum in ROLE_SEAT_ORDER:
+        r_key = r_enum.value
+        used = int(counts.get(r_key, 0))
+        total_used += used
+        cap = caps.get(r_key)
+        if unlimited or cap is None:
+            role_quotas[r_key] = RoleSeatQuota(
+                role=r_enum,
+                used=used,
+                max=None,
+                remaining=None,
+                unlimited=True,
+                at_limit=False,
+            )
+        else:
+            rem = max(0, int(cap) - used)
+            total_max_accum += int(cap)
+            role_quotas[r_key] = RoleSeatQuota(
+                role=r_enum,
+                used=used,
+                max=int(cap),
+                remaining=rem,
+                unlimited=False,
+                at_limit=used >= int(cap),
+            )
+
+    return TenantSeatQuotaSummary(
+        tenant_id=tenant_id,
+        plan_code=plan_code,
+        unlimited=unlimited,
+        total_used=total_used,
+        total_max=None if unlimited else total_max_accum,
+        role_quotas=role_quotas,
+    )
+
+
+async def enforce_role_seat_quota(
+    db: AsyncSession,
+    tenant_id: str,
+    target_base_role: EmployeeRole,
+    *,
+    exclude_user_id: Optional[int] = None,
+    additional_needed: int = 1,
+) -> TenantSeatQuotaSummary:
+    """Raise HTTP 409 `PLAN_SEAT_LIMIT_REACHED` if adding `additional_needed` seats exceeds tenant's role cap."""
+    summary = await compute_tenant_seat_quotas(
+        db, tenant_id, exclude_user_id=exclude_user_id
+    )
+    if summary.unlimited:
+        return summary
+
+    quota = summary.role_quotas.get(target_base_role.value)
+    if quota is not None and not quota.unlimited and quota.max is not None:
+        if quota.used + additional_needed > quota.max:
+            human_label = ROLE_HUMAN_LABELS.get(target_base_role.value, target_base_role.value)
+            plural = "" if quota.max == 1 else "s"
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "PLAN_SEAT_LIMIT_REACHED",
+                    "error_code": "PLAN_SEAT_LIMIT_REACHED",
+                    "role": target_base_role.value,
+                    "used": quota.used,
+                    "max": quota.max,
+                    "plan_code": summary.plan_code,
+                    "message": (
+                        f"Base package allows at most {quota.max} {human_label} account{plural} "
+                        f"per business tenant (currently {quota.used}/{quota.max})."
+                    ),
+                },
+            )
+    return summary

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
-    from project.agents.llm_client import LLMCallError, LLMClient
+    from project.agents.llm_client import LLMCallError, LLMClient, _emit_runtime_log
     from project.agents.state import GraphState
     from project.agents.trace_logger import TraceLogger, get_trace_logger
     from project.config import get_settings
@@ -66,7 +66,7 @@ _UNITS_RE = re.compile(r"\b(\d+)\s*(?:units?|qty|items?|pcs)\b", re.IGNORECASE)
 _RAW_SQL_RE = re.compile(r"^\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|DROP|ALTER|PRAGMA|CREATE)\b", re.IGNORECASE)
 _INLINE_SQL_RE = re.compile(r"\b(SELECT\s+.+)$", re.IGNORECASE | re.DOTALL)
 
-_ERP_SCHEMA_HINT = (
+_ERP_SCHEMA_HINT_BASE = (
     "Zentio ERP SQLite/PostgreSQL Schema (tenant_id enforced automatically by sql_guard): "
     "items(id, tenant_id, sku, name, category, unit_cost, sale_price, stock_qty, reorder_point, safety_stock); "
     "suppliers(id, tenant_id, name, avg_lead_time_days, reliability_score); "
@@ -80,9 +80,42 @@ _ERP_SCHEMA_HINT = (
     "employees(id, tenant_id, username, role, masked_contact); "
     "agent_cases(case_id, tenant_id, status, initiator_role, created_at); "
     "approvals(approval_id, tenant_id, case_id, action_type, status, reviewer_id, decision_note). "
-    "Rules: single read-only SELECT only; use is_voided = 0 for valid sales; use julianday() for date diffs; "
-    "NEVER select password_hash; NEVER select unit_cost or po_lines.unit_price for Cashier/Storekeeper."
 )
+
+
+def _is_postgres_session(session: AsyncSession) -> bool:
+    """Detect whether the live `AsyncSession` is bound to PostgreSQL (handles failover)."""
+    try:
+        bind = session.get_bind()
+        if bind is not None and getattr(bind, "dialect", None) is not None:
+            return str(bind.dialect.name).lower().startswith("postgres")
+    except Exception:
+        pass
+    try:
+        from project.erp.database import get_active_dialect
+
+        return get_active_dialect() == "postgres"
+    except Exception:
+        return get_settings().get_primary_db_url().lower().startswith("postgres")
+
+
+def _get_erp_schema_hint(is_postgres: bool) -> str:
+    if is_postgres:
+        return (
+            _ERP_SCHEMA_HINT_BASE
+            + "Rules: single read-only PostgreSQL SELECT only; use is_voided = FALSE for valid sales; "
+            "use CURRENT_TIMESTAMP - INTERVAL '7 days' (or EXTRACT(EPOCH FROM ...)/86400.0) for date diffs; "
+            "NEVER select password_hash; NEVER select unit_cost or po_lines.unit_price for Cashier/Storekeeper."
+        )
+    return (
+        _ERP_SCHEMA_HINT_BASE
+        + "Rules: single read-only SQLite SELECT only; use is_voided = 0 for valid sales; "
+        "use datetime('now', '-7 days') or julianday() for date diffs; "
+        "NEVER select password_hash; NEVER select unit_cost or po_lines.unit_price for Cashier/Storekeeper."
+    )
+
+
+_ERP_SCHEMA_HINT = _get_erp_schema_hint(False)
 
 _KNOWN_CATEGORIES = (
     "Beverages",
@@ -686,12 +719,14 @@ class DBAgent:
             if category_filter and any(
                 k in q_lower for k in ("no non-voided sales", "zero sales", "unsold", "never sold")
             ):
+                is_pg = _is_postgres_session(session)
+                void_cond = "s.is_voided = FALSE" if is_pg else "s.is_voided = 0"
                 cat_sql = (
                     "SELECT i.sku FROM items i "
                     f"WHERE i.category = '{category_filter}' "
                     "AND NOT EXISTS ("
                     "SELECT 1 FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id "
-                    "WHERE sl.item_id = i.id AND s.is_voided = 0"
+                    f"WHERE sl.item_id = i.id AND {void_cond}"
                     ") ORDER BY i.stock_qty DESC"
                 )
                 sql_res = await registry.execute(
@@ -890,18 +925,20 @@ class DBAgent:
 
         llm_sql_error: Optional[str] = None
         if not sql_to_run and llm_client is not None:
+            is_pg = _is_postgres_session(session)
+            dialect_label = "PostgreSQL" if is_pg else "SQLite"
             try:
                 plan, _resp = await llm_client.complete_structured(
                     messages=[
                         {
                             "role": "user",
-                            "content": f"Generate a single SQLite SELECT query for role={role}: {query}",
+                            "content": f"Generate a single {dialect_label} SELECT query for role={role}: {query}",
                         }
                     ],
                     response_model=SQLPlanOutput,
                     system_prompt=(
-                        "Return ONLY a single safe read-only SQLite SELECT statement. "
-                        f"{_ERP_SCHEMA_HINT}"
+                        f"Return ONLY a single safe read-only {dialect_label} SELECT statement. "
+                        f"{_get_erp_schema_hint(is_pg)}"
                     ),
                 )
                 sql_to_run = plan.sql
@@ -1169,6 +1206,10 @@ class DBAgent:
         fallback_used = bool(outcome.get("llm_sql_error"))
         error_text: Optional[str] = outcome.get("llm_sql_error")
         model_name = "rule_fallback"
+        active_key_slot = "none"
+        llm_provider = "rule_fallback"
+        llm_model = "deterministic-rules"
+        failover_attempts: list[dict[str, Any]] = []
         prompt_tokens = 0
         completion_tokens = 0
         cost_usd = 0.0
@@ -1194,13 +1235,18 @@ class DBAgent:
                 if synth.recommendations:
                     payload["recommendations"] = synth.recommendations
                 confidence = synth.confidence
-                model_name = llm_resp.model or llm_client.model
+                model_name = llm_resp.model or getattr(llm_client, "model", "llm")
+                active_key_slot = getattr(llm_resp, "active_key_slot", "key_1") or "key_1"
+                llm_provider = getattr(llm_resp, "llm_provider", "openai") or "openai"
+                llm_model = getattr(llm_resp, "llm_model", model_name) or model_name
+                failover_attempts = list(getattr(llm_resp, "failover_attempts", []) or [])
                 prompt_tokens = llm_resp.prompt_tokens
                 completion_tokens = llm_resp.completion_tokens
                 cost_usd = llm_resp.cost_usd
             except LLMCallError as exc:
                 fallback_used = True
                 error_text = exc.last_error
+                failover_attempts = list(getattr(exc, "failover_attempts", []) or [])
             except Exception as exc:  # noqa: BLE001
                 fallback_used = True
                 error_text = f"{type(exc).__name__}: {exc}"
@@ -1208,6 +1254,10 @@ class DBAgent:
             fallback_used = True
 
         payload["fallback_used"] = fallback_used
+        payload["active_key_slot"] = active_key_slot
+        payload["llm_provider"] = llm_provider
+        payload["llm_model"] = llm_model
+        payload["failover_attempts"] = failover_attempts
         latency_ms = (time.perf_counter() - start_time) * 1000.0
 
         msg = AgentMessage(
@@ -1219,17 +1269,30 @@ class DBAgent:
             evidence=outcome["evidence"],
             confidence=confidence,
             requires_approval=outcome["requires_approval"],
+            active_key_slot=active_key_slot,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            failover_attempts=failover_attempts,
         )
         self.trace_logger.log_agent_message(
             msg,
             action_or_tool=outcome["action_or_tool"],
             model=model_name,
+            active_key_slot=active_key_slot,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            failover_attempts=failover_attempts,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             cost_usd=cost_usd,
             latency_ms=latency_ms,
             fallback_used=fallback_used,
             error=error_text,
+        )
+        _emit_runtime_log(
+            f"[AGENT RUN] case_id={case_id} agent=db_agent intent={outcome['intent'].value} "
+            f"slot={active_key_slot} api_provider={llm_provider} model={llm_model} "
+            f"fallback_used={fallback_used} latency_ms={latency_ms:.2f}"
         )
 
         context_updates = dict(outcome["context_updates"])

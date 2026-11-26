@@ -155,7 +155,15 @@ neuraldrift-sliit/
 
 ---
 
-## 6. Documentation & Team
+## 6. Git Workflow & Repository Hygiene
+
+- **`main` Branch:** Holds tagged, reproducible competition release baselines (`v0.5-mvp`, `v1.0-frozen`, and Release 3 SaaS milestones).
+- **`develop` Branch:** Serves as the active integration branch where verified feature PRs are merged after passing all automated `pytest` and SHA-256 ground-truth benchmark checks.
+- **Feature Branch Cleanup:** Merged feature branches (`feat/*`) are deleted immediately after PR integration to maintain clean repository hygiene. Evaluators and judges can inspect the complete branch topology, code reviews, and merge history at any time under GitHub **Pull Requests → Closed** and **Insights → Network**.
+
+---
+
+## 7. Documentation & Team
 
 - **Architecture & Workflow Diagrams:** [docs/Workflow.md](docs/Workflow.md)
 - **Technical Details & Mandatory AI Disclosures (Rule 03):** [docs/PROJECT_DETAILS.md](docs/PROJECT_DETAILS.md)

@@ -1,0 +1,37 @@
+# Git & Virtual Environments
+.git
+.gitignore
+.venv
+venv
+env
+
+# Secrets & Environment Files (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# Local Databases & Logs
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+logs/
+
+# Frontend Build Caches
+project/web/node_modules
+project/web/.next
+node_modules
+.next
+
+# Local Internal Docs & PDFs
+LOCAL_DEV_TRACKER.md
+*.pdf
+
+# Python Caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

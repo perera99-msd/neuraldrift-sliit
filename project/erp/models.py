@@ -16,6 +16,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -93,8 +94,18 @@ class Employee(Base):
     tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
     username: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
     role: Mapped[EmployeeRole] = mapped_column(_enum_type(EmployeeRole), nullable=False, index=True)
+    assigned_role: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    onboarding_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="APPROVED", index=True
+    )
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(200), nullable=False, default="", index=True)
     masked_contact: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+
+    @property
+    def effective_role(self) -> str:
+        """Return the custom/assigned role name if set, otherwise the base enum value."""
+        return self.assigned_role or self.role.value
 
     received_grns: Mapped[list["GoodsReceivedNote"]] = relationship(
         back_populates="receiver",
@@ -267,7 +278,7 @@ class StockMovement(Base):
 
 
 class Sale(Base):
-    """Point-of-sale transaction headers."""
+    """Point-of-sale transaction headers with full payment method tracking."""
 
     __tablename__ = "sales"
 
@@ -279,6 +290,13 @@ class Sale(Base):
     discount_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     total_amount: Mapped[float] = mapped_column(Float, nullable=False)
     is_voided: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Payment method fields — card_last4 stores ONLY last 4 digits; never full card number
+    payment_method: Mapped[str] = mapped_column(String(16), nullable=False, default="CASH")
+    tender_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    change_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    card_last4: Mapped[str] = mapped_column(String(4), nullable=False, default="")
+    bank_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    transaction_ref: Mapped[str] = mapped_column(String(64), nullable=False, default="")
 
     cashier: Mapped["Employee"] = relationship(
         back_populates="sales",
@@ -363,3 +381,50 @@ class Approval(Base):
         back_populates="reviewed_approvals",
         foreign_keys=[reviewer_id],
     )
+
+
+class RoleDefinition(Base):
+    """Dynamic RBAC role definitions with assigned task/action permissions."""
+
+    __tablename__ = "roles"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_roles_tenant_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    name: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    description: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    base_role: Mapped[EmployeeRole] = mapped_column(
+        _enum_type(EmployeeRole),
+        nullable=False,
+        default=EmployeeRole.CASHIER,
+    )
+    is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    tasks_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class SaasTenant(Base):
+    """Multi-tenant SaaS workspace registration, branding, and approval lifecycle."""
+
+    __tablename__ = "saas_tenants"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    business_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    owner_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    contact_email: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    business_phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    business_address: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    industry: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    logo_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    plan_code: Mapped[str] = mapped_column(String(64), nullable=False, default="core_full")
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="PENDING_APPROVAL", index=True
+    )
+    decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)

@@ -11,10 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
-    from project.agents.llm_client import LLMCallError, LLMClient
+    from project.agents.llm_client import LLMCallError, LLMClient, _emit_runtime_log
     from project.agents.state import GraphState
     from project.agents.trace_logger import TraceLogger, get_trace_logger
     from project.config import get_settings
+    from project.erp.email_service import get_colombo_now
     from project.erp.models import (
         Employee,
         EmployeeRole,
@@ -31,6 +32,7 @@ except ImportError:  # pragma: no cover
     from agents.state import GraphState
     from agents.trace_logger import TraceLogger, get_trace_logger
     from config import get_settings
+    from erp.email_service import get_colombo_now
     from erp.models import (
         Employee,
         EmployeeRole,
@@ -174,7 +176,12 @@ class POSAgent:
                         for ln in raw_lines
                     ],
                     "discount_pct": float(raw_req.get("discount_pct") or 0.0),
-                    "cashier_id": raw_req.get("cashier_id"),
+                    "cashier_id": raw_req.get("cashier_id") or shared_context.get("actor_id"),
+                    "payment_method": str(raw_req.get("payment_method") or "CASH").upper()[:16],
+                    "tender_amount": float(raw_req.get("tender_amount") or 0.0),
+                    "card_last4": str(raw_req.get("card_last4") or "")[:4],
+                    "bank_name": str(raw_req.get("bank_name") or "")[:120],
+                    "transaction_ref": str(raw_req.get("transaction_ref") or "")[:64],
                 }
 
         sku_match = _SKU_RE.search(query)
@@ -404,14 +411,24 @@ class POSAgent:
         cashier_id = await self._resolve_cashier_id(session, tenant_id, sale_req.get("cashier_id"))
         subtotal = round(sum(safe["sale_price"] * qty for _it, safe, qty, _s in resolved_items), 2)
         total_amount = round(subtotal * (1.0 - discount_pct / 100.0), 2)
+        pm_method = str(sale_req.get("payment_method") or "CASH").upper()[:16]
+        tender_amt = round(float(sale_req.get("tender_amount") or 0.0), 2)
+        change_amt = max(0.0, round(tender_amt - total_amount, 2)) if (pm_method == "CASH" and tender_amt > 0) else 0.0
 
         sale = Sale(
             tenant_id=tenant_id,
             cashier_id=cashier_id,
+            timestamp=get_colombo_now(),
             subtotal=subtotal,
             discount_pct=discount_pct,
             total_amount=total_amount,
             is_voided=False,
+            payment_method=pm_method,
+            tender_amount=tender_amt,
+            change_amount=change_amt,
+            card_last4=str(sale_req.get("card_last4") or "")[:4],
+            bank_name=str(sale_req.get("bank_name") or "")[:120],
+            transaction_ref=str(sale_req.get("transaction_ref") or "")[:64],
         )
         session.add(sale)
         await session.flush()
@@ -826,6 +843,10 @@ class POSAgent:
         fallback_used = False
         error_text: Optional[str] = None
         model_name = "rule_fallback"
+        active_key_slot = "none"
+        llm_provider = "rule_fallback"
+        llm_model = "deterministic-rules"
+        failover_attempts: list[dict[str, Any]] = []
         prompt_tokens = 0
         completion_tokens = 0
         cost_usd = 0.0
@@ -854,13 +875,18 @@ class POSAgent:
                 if synth.recommendations:
                     payload["recommendations"] = synth.recommendations
                 confidence = synth.confidence
-                model_name = llm_resp.model or llm_client.model
+                model_name = llm_resp.model or getattr(llm_client, "model", "llm")
+                active_key_slot = getattr(llm_resp, "active_key_slot", "key_1") or "key_1"
+                llm_provider = getattr(llm_resp, "llm_provider", "openai") or "openai"
+                llm_model = getattr(llm_resp, "llm_model", model_name) or model_name
+                failover_attempts = list(getattr(llm_resp, "failover_attempts", []) or [])
                 prompt_tokens = llm_resp.prompt_tokens
                 completion_tokens = llm_resp.completion_tokens
                 cost_usd = llm_resp.cost_usd
             except LLMCallError as exc:
                 fallback_used = True
                 error_text = exc.last_error
+                failover_attempts = list(getattr(exc, "failover_attempts", []) or [])
             except Exception as exc:  # noqa: BLE001
                 fallback_used = True
                 error_text = f"{type(exc).__name__}: {exc}"
@@ -868,6 +894,10 @@ class POSAgent:
             fallback_used = True
 
         payload["fallback_used"] = fallback_used
+        payload["active_key_slot"] = active_key_slot
+        payload["llm_provider"] = llm_provider
+        payload["llm_model"] = llm_model
+        payload["failover_attempts"] = failover_attempts
         latency_ms = (time.perf_counter() - start_time) * 1000.0
         receiver = "db_agent" if outcome["current_agent"] == "db_agent" else "orchestrator"
 
@@ -880,17 +910,30 @@ class POSAgent:
             evidence=outcome["evidence"],
             confidence=confidence,
             requires_approval=outcome["requires_approval"],
+            active_key_slot=active_key_slot,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            failover_attempts=failover_attempts,
         )
         self.trace_logger.log_agent_message(
             msg,
             action_or_tool=outcome["action_or_tool"],
             model=model_name,
+            active_key_slot=active_key_slot,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
+            failover_attempts=failover_attempts,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             cost_usd=cost_usd,
             latency_ms=latency_ms,
             fallback_used=fallback_used,
             error=error_text,
+        )
+        _emit_runtime_log(
+            f"[AGENT RUN] case_id={case_id} agent=pos_agent intent={outcome['intent'].value} "
+            f"slot={active_key_slot} api_provider={llm_provider} model={llm_model} "
+            f"fallback_used={fallback_used} latency_ms={latency_ms:.2f}"
         )
 
         context_updates = dict(outcome["context_updates"])

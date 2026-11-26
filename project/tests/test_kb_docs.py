@@ -24,7 +24,7 @@ def test_docs_exist_and_nonempty(name):
 
 def test_all_12_tables_documented():
     tables = sorted(Base.metadata.tables)  # importing models registers them
-    assert len(tables) == 12
+    assert len(tables) == 14
     dd = read("data_dictionary.md")
     for t in tables:
         assert f"## Table: {t}" in dd, t
