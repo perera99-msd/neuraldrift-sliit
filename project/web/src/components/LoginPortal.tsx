@@ -1,824 +1,397 @@
 "use client";
 
-/**
- * Zentio ERP - Login Portal (enterprise light theme)
- *
- * npm i framer-motion
- *
- * - Fonts: IBM Plex Sans + IBM Plex Mono (loaded from Google Fonts in STYLES).
- * - Photo: Unsplash, with a gradient fallback if it fails to load.
- * - Dashboard preview shows SAMPLE data and is labelled as such.
- * - Props, sign-in logic and API calls are unchanged.
- */
-
-import React, { useEffect, useState } from "react";
-import { AnimatePresence, animate, motion, useReducedMotion, type Variants } from "framer-motion";
+import { useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import {
-  AlertCircle,
   ArrowRight,
-  Boxes,
-  Building2,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  Cpu,
-  Database,
   Eye,
   EyeOff,
-  Loader2,
-  LockKeyhole,
-  RefreshCw,
-  ShieldCheck,
-  Truck,
-  TriangleAlert,
+  Lock,
   User,
-  Users,
-  WifiOff,
 } from "lucide-react";
-import { HealthPayload, ROLE_DIRECTORY, Role } from "@/types/erp";
+
 import { BrandMark } from "@/components/BrandMark";
-import { fetchAuthTenants } from "@/lib/api";
-import { TONE_DOT, describeDb } from "@/lib/telemetry";
+import { HealthPayload, ROLE_DIRECTORY, Role } from "@/types/erp";
 
 interface LoginPortalProps {
   health: HealthPayload | null;
   healthLoading: boolean;
   onRetryHealth: () => void;
-  onSignIn: (
-    username: string,
-    password: string,
-    options?: { tenantId?: string }
-  ) => Promise<string | null>;
+  onSignIn: (username: string, password: string, options?: { tenantId?: string }) => Promise<string | null>;
   onOfflineDemo: (role: Role) => void;
   onBackToStorefront?: () => void;
+  onOpenOnboarding?: () => void;
 }
 
 const DEMO_PASSWORD = "password123";
 
-const HERO_IMAGES = [
-  "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1600&q=70",
-  "https://images.unsplash.com/photo-1553413077-190dd305871c?auto=format&fit=crop&w=1600&q=70",
-];
-
-const FEATURES = [
-  { icon: Users, title: "Role-based access", text: "5 permission tiers on every action", tone: "bg-blue-50 text-blue-700 ring-blue-100" },
-  { icon: ShieldCheck, title: "Tenant isolation", text: "Read-only, scoped data queries", tone: "bg-teal-50 text-teal-700 ring-teal-100" },
-  { icon: CheckCircle2, title: "Approval workflows", text: "Human sign-off on risky actions", tone: "bg-amber-50 text-amber-700 ring-amber-100" },
-];
-
-const ROLE_TONES = [
-  "bg-blue-50 text-blue-700 ring-blue-100",
-  "bg-teal-50 text-teal-700 ring-teal-100",
-  "bg-amber-50 text-amber-700 ring-amber-100",
-  "bg-rose-50 text-rose-700 ring-rose-100",
-  "bg-violet-50 text-violet-700 ring-violet-100",
-  "bg-emerald-50 text-emerald-700 ring-emerald-100",
-];
-
-const ease = [0.22, 1, 0.36, 1] as const;
-const stagger = (d = 0.07, delay = 0.05): Variants => ({
-  hidden: {},
-  show: { transition: { staggerChildren: d, delayChildren: delay } },
-});
-const rise: Variants = {
-  hidden: { opacity: 0, y: 14 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.5, ease } },
+const ROLE_SHORT_LABEL: Record<Role, string> = {
+  Cashier: "Cashier",
+  Storekeeper: "Storekeeper",
+  Purchasing_Officer: "Purchasing",
+  Manager: "Manager",
+  Admin: "Admin",
 };
 
-const STYLES = `
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
-.zx-login { font-family: var(--zx-body, 'IBM Plex Sans', system-ui, sans-serif); color-scheme: light; }
-.zx-mono { font-family: var(--zx-mono, 'IBM Plex Mono', ui-monospace, monospace); }
-`;
-
-/* ---------- small pieces ---------- */
-function CountUp({
-  to,
-  prefix = "",
-  suffix = "",
-  decimals = 0,
-  delay = 0,
-  reduce,
-}: {
-  to: number;
-  prefix?: string;
-  suffix?: string;
-  decimals?: number;
-  delay?: number;
-  reduce: boolean | null;
-}) {
-  const [v, setV] = useState(reduce ? to : 0);
-  useEffect(() => {
-    if (reduce) return;
-    const c = animate(0, to, { duration: 1.5, delay, ease: "easeOut", onUpdate: setV });
-    return () => c.stop();
-  }, [to, delay, reduce]);
-  return (
-    <>
-      {prefix}
-      {v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}
-      {suffix}
-    </>
-  );
-}
-
-const inputCls =
-  "h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-blue-600 focus:ring-4 focus:ring-blue-600/15";
-
-function Field({
-  id,
-  label,
-  icon: Icon,
-  children,
-  hint,
-}: {
-  id: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  children: React.ReactNode;
-  hint?: React.ReactNode;
-}) {
-  return (
-    <div>
-      <div className="mb-1.5 flex h-5 items-center justify-between">
-        <label htmlFor={id} className="text-[13px] font-medium text-slate-700">
-          {label}
-        </label>
-        {hint}
-      </div>
-      <div className="group relative">
-        <Icon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-600" />
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** Sample dashboard shown on the right. Numbers are illustrative. */
-function DashboardPreview({ reduce }: { reduce: boolean | null }) {
-  const kpis = [
-    { label: "Inventory value", icon: Boxes, tone: "bg-blue-50 text-blue-700", to: 48.6, prefix: "LKR ", suffix: "M", decimals: 1, delta: "+4.2% this month", good: true },
-    { label: "Open purchase orders", icon: Truck, tone: "bg-teal-50 text-teal-700", to: 38, delta: "12 due this week", good: true },
-    { label: "Pending approvals", icon: Clock, tone: "bg-amber-50 text-amber-700", to: 7, delta: "2 need review", good: false },
-  ];
-  const health = [
-    { label: "In stock", pct: 72, bar: "bg-teal-500", dot: "bg-teal-500" },
-    { label: "Low", pct: 20, bar: "bg-amber-400", dot: "bg-amber-400" },
-    { label: "Out", pct: 8, bar: "bg-rose-400", dot: "bg-rose-400" },
-  ];
-  const line = "M0 60 C30 57 45 46 75 48 S120 27 150 32 S200 16 230 20 S275 8 300 5";
-  return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_24px_60px_-24px_rgba(15,23,42,0.35)]">
-      <div aria-hidden className="h-1 bg-gradient-to-r from-blue-600 via-sky-400 to-teal-400" />
-      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-          <Boxes className="h-4 w-4 text-blue-700" /> Operations overview
-        </div>
-        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
-          Sample data
-        </span>
-      </div>
-
-      <div className="grid grid-cols-3 divide-x divide-slate-100 border-b border-slate-100">
-        {kpis.map((k, i) => (
-          <div key={k.label} className="px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className={`flex h-6 w-6 items-center justify-center rounded-md ${k.tone}`}>
-                <k.icon className="h-3.5 w-3.5" />
-              </span>
-              <span className="truncate text-[11px] font-medium text-slate-500">{k.label}</span>
-            </div>
-            <div className="mt-1.5 text-xl font-semibold tabular-nums text-slate-900">
-              <CountUp to={k.to} prefix={k.prefix} suffix={k.suffix} decimals={k.decimals} delay={0.5 + i * 0.12} reduce={reduce} />
-            </div>
-            <div className={`mt-0.5 text-[11px] font-medium ${k.good ? "text-teal-600" : "text-amber-600"}`}>
-              {k.delta}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="px-5 pb-3 pt-3">
-        <div className="mb-1 flex items-center justify-between text-[11px] text-slate-500">
-          <span className="font-medium">Sales, last 30 days</span>
-          <span className="flex items-center gap-1 text-teal-600">
-            <span className="h-1.5 w-1.5 rounded-full bg-teal-500" /> Trending up
-          </span>
-        </div>
-        <svg viewBox="0 0 300 70" className="h-[64px] w-full" fill="none" aria-hidden>
-          <defs>
-            <linearGradient id="zx-area" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#1D4ED8" stopOpacity="0.18" />
-              <stop offset="100%" stopColor="#1D4ED8" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {[18, 40, 62].map((y) => (
-            <line key={y} x1="0" x2="300" y1={y} y2={y} stroke="#E2E8F0" strokeDasharray="3 4" />
-          ))}
-          <motion.path
-            d={`${line} L300 70 L0 70 Z`}
-            fill="url(#zx-area)"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: reduce ? 0 : 1.3, duration: 0.8 }}
-          />
-          <motion.path
-            d={line}
-            stroke="#1D4ED8"
-            strokeWidth="2.25"
-            strokeLinecap="round"
-            initial={{ pathLength: reduce ? 1 : 0 }}
-            animate={{ pathLength: 1 }}
-            transition={{ delay: reduce ? 0 : 0.6, duration: 1.4, ease: "easeInOut" }}
-          />
-          <motion.circle
-            cx="300"
-            cy="5"
-            r="4"
-            fill="#1D4ED8"
-            initial={{ scale: reduce ? 1 : 0 }}
-            animate={{ scale: 1 }}
-            transition={{ delay: reduce ? 0 : 2, type: "spring", stiffness: 400, damping: 14 }}
-          />
-        </svg>
-      </div>
-
-      <div className="border-t border-slate-100 px-5 py-3">
-        <div className="mb-1.5 flex items-center justify-between text-[11px]">
-          <span className="font-medium text-slate-500">Stock health</span>
-          <span className="flex gap-3 text-slate-500">
-            {health.map((h) => (
-              <span key={h.label} className="flex items-center gap-1">
-                <span className={`h-1.5 w-1.5 rounded-full ${h.dot}`} />
-                {h.label} {h.pct}%
-              </span>
-            ))}
-          </span>
-        </div>
-        <div className="flex h-2 gap-[2px] overflow-hidden rounded-full bg-slate-100">
-          {health.map((h, i) => (
-            <motion.div
-              key={h.label}
-              className={`h-full ${h.bar}`}
-              initial={{ width: reduce ? `${h.pct}%` : 0 }}
-              animate={{ width: `${h.pct}%` }}
-              transition={{ delay: reduce ? 0 : 1.2 + i * 0.15, duration: 0.9, ease: "easeOut" }}
-            />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Supply route drawn over the photo: supplier, warehouse, store. */
-function RouteOverlay({ reduce }: { reduce: boolean | null }) {
-  const d = "M16 158 Q 56 70 128 82 T 212 52";
-  const pins = [
-    { x: 16, y: 158, label: "Supplier", c: "#0F766E", delay: 0.5 },
-    { x: 128, y: 82, label: "Warehouse", c: "#1D4ED8", delay: 1.2 },
-    { x: 212, y: 52, label: "Store", c: "#D97706", delay: 1.9 },
-  ];
-  return (
-    <svg
-      viewBox="0 0 230 200"
-      className="pointer-events-none absolute right-3 top-4 h-[200px] w-[230px]"
-      fill="none"
-      aria-hidden
-    >
-      <path d={d} stroke="#64748B" strokeOpacity="0.6" strokeWidth="1.5" strokeDasharray="3 5" />
-      <motion.path
-        d={d}
-        stroke="#1D4ED8"
-        strokeWidth="2"
-        strokeLinecap="round"
-        initial={{ pathLength: reduce ? 1 : 0 }}
-        animate={{ pathLength: 1 }}
-        transition={{ delay: reduce ? 0 : 0.5, duration: 1.6, ease: "easeInOut" }}
-      />
-      {!reduce && (
-        <circle r="3.5" fill="#1D4ED8" stroke="white" strokeWidth="1.5">
-          <animateMotion dur="5s" begin="2.2s" repeatCount="indefinite" path={d} />
-        </circle>
-      )}
-      {pins.map((p) => (
-        <motion.g
-          key={p.label}
-          initial={{ opacity: reduce ? 1 : 0, scale: reduce ? 1 : 0.6 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: reduce ? 0 : p.delay, type: "spring", stiffness: 300, damping: 18 }}
-          style={{ transformOrigin: `${p.x}px ${p.y}px` }}
-        >
-          {!reduce && (
-            <circle cx={p.x} cy={p.y} r="6" fill={p.c} opacity="0.3">
-              <animate attributeName="r" values="6;15;6" dur="2.8s" repeatCount="indefinite" />
-              <animate attributeName="opacity" values="0.35;0;0.35" dur="2.8s" repeatCount="indefinite" />
-            </circle>
-          )}
-          <circle cx={p.x} cy={p.y} r="6" fill={p.c} stroke="white" strokeWidth="2" />
-          <text
-            x={p.x}
-            y={p.y + 21}
-            textAnchor="middle"
-            fontSize="10"
-            fontWeight="600"
-            fill="#334155"
-            stroke="white"
-            strokeWidth="3.5"
-            paintOrder="stroke"
-          >
-            {p.label}
-          </text>
-        </motion.g>
-      ))}
-    </svg>
-  );
-}
-
-function StatusCell({
-  label,
-  value,
-  sub,
-  dot,
-  loading,
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  dot: string;
-  loading: boolean;
-}) {
-  return (
-    <div className="min-w-0 px-4 py-3">
-      <div className="text-[11px] font-medium text-slate-500">{label}</div>
-      <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-        {loading ? (
-          <Loader2 className="h-3 w-3 animate-spin text-slate-400" />
-        ) : (
-          <span className="relative flex h-2 w-2 shrink-0">
-            <span className={`absolute h-full w-full animate-ping rounded-full opacity-50 ${dot}`} />
-            <span className={`relative h-2 w-2 rounded-full ${dot}`} />
-          </span>
-        )}
-        <span className="truncate">{value}</span>
-      </div>
-      <div className="mt-0.5 truncate text-[11px] text-slate-500">{sub}</div>
-    </div>
-  );
-}
-
-/* ---------- component ---------- */
 export function LoginPortal({
   health,
   healthLoading,
-  onRetryHealth,
   onSignIn,
   onOfflineDemo,
   onBackToStorefront,
+  onOpenOnboarding,
 }: LoginPortalProps) {
   const reduce = useReducedMotion();
   const defaultTenant =
-    health?.runtime?.default_tenant_id || health?.default_tenant_id || "tenant_demo";
-  const [tenants, setTenants] = useState<string[]>([defaultTenant]);
-  const [selectedTenant, setSelectedTenant] = useState<string>(defaultTenant);
+    health?.default_tenant_id || health?.runtime?.default_tenant_id || "tenant_demo";
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [capsOn, setCapsOn] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [imgIndex, setImgIndex] = useState(0);
 
-  const demoMode = Boolean(health?.runtime?.demo_mode);
   const backendDown = !healthLoading && health === null;
-  const db = describeDb(health?.database ?? null);
-  const chain = health?.llm?.ordered_chain ?? [];
-  const imageFailed = imgIndex >= HERO_IMAGES.length;
 
-  useEffect(() => {
-    setSelectedTenant(defaultTenant);
-    if (!backendDown) {
-      void fetchAuthTenants(defaultTenant).then((list) => {
-        if (list.length > 0) {
-          setTenants(list);
-          if (!list.includes(defaultTenant)) setSelectedTenant(list[0]);
-        }
-      });
-    }
-  }, [defaultTenant, backendDown]);
-
-  const submit = async (uName: string, p: string, busyKey: string) => {
+  async function submit(
+    uName: string,
+    p: string,
+    busyKey: string,
+    explicitTenantId?: string
+  ) {
     setError(null);
     setBusy(busyKey);
-    const err = await onSignIn(uName.trim(), p, { tenantId: selectedTenant });
-    setBusy(null);
-    if (err) setError(err);
-  };
+    try {
+      const cleanTenant = explicitTenantId?.trim();
+      const err = await onSignIn(
+        uName,
+        p,
+        cleanTenant ? { tenantId: cleanTenant } : undefined
+      );
+      if (err) {
+        setError(err);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not sign in right now.");
+    } finally {
+      setBusy(null);
+    }
+  }
 
-  const handleManualSubmit = (e: React.FormEvent) => {
+  function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (backendDown) {
-      setError("Backend API is unreachable. Start FastAPI or choose an Offline Demo role below.");
+    if (!username.trim()) {
+      setError("Please enter your email or username.");
       return;
     }
-    if (!username.trim()) return setError("Please enter your username or account email.");
-    if (!password) return setError("Please enter your password.");
-    void submit(username, password, "manual");
-  };
+    if (!password) {
+      setError("Please enter your password.");
+      return;
+    }
+    void submit(username.trim(), password, "manual");
+  }
 
-  const apiDot = backendDown ? "bg-rose-500" : "bg-emerald-500";
+  function handleDemo(role: Role, demoUsername: string) {
+    if (backendDown) {
+      onOfflineDemo(role);
+      return;
+    }
+    void submit(demoUsername, DEMO_PASSWORD, role, defaultTenant);
+  }
 
   return (
-    <div className="zx-login grid min-h-screen grid-cols-1 bg-white text-slate-900 lg:grid-cols-[minmax(0,1fr)_minmax(0,640px)]">
-      <style>{STYLES}</style>
+    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#F8FAFC] text-slate-900 antialiased lg:h-screen lg:overflow-hidden">
+      {/* Cool Indigo & Sky atmospheric backdrop */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/landing/hero-aura.jpg"
+          alt=""
+          className="h-full w-full object-cover opacity-90"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 58% 48% at 18% 18%, rgba(79,70,229,0.24), transparent 68%), radial-gradient(ellipse 52% 46% at 86% 84%, rgba(56,189,248,0.22), transparent 68%), radial-gradient(ellipse 46% 40% at 84% 16%, rgba(139,92,246,0.15), transparent 65%), linear-gradient(135deg, rgba(238,242,255,0.45) 0%, rgba(248,250,252,0.35) 50%, rgba(224,242,254,0.45) 100%)",
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            backgroundImage: "radial-gradient(rgba(79,70,229,0.12) 1px, transparent 1px)",
+            backgroundSize: "24px 24px",
+          }}
+        />
+      </div>
 
-      {/* ================= SIGN-IN ================= */}
-      <main className="relative flex min-h-screen flex-col overflow-hidden bg-gradient-to-b from-blue-50/70 via-white to-white px-6 py-6 sm:px-14">
-        <div aria-hidden className="pointer-events-none absolute inset-0">
-          <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-sky-200/40 blur-3xl" />
-          <div className="absolute -bottom-32 -left-20 h-72 w-72 rounded-full bg-teal-200/30 blur-3xl" />
-          <div className="absolute right-0 top-0 h-64 w-64 opacity-70 [background-image:radial-gradient(#93c5fd_1px,transparent_1px)] [background-size:18px_18px] [mask-image:radial-gradient(circle_at_top_right,black,transparent_70%)]" />
-        </div>
-        <header className="relative z-10 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <BrandMark size={34} />
-            <span className="text-[17px] font-bold tracking-tight text-slate-900">Zentio ERP</span>
+      {/* Matching compact floating glass navbar */}
+      <header className="relative z-20 shrink-0 px-4 pt-3.5 sm:px-6">
+        <div className="mx-auto flex w-full max-w-[1020px] items-center justify-between gap-3 rounded-2xl border border-white/80 bg-white/60 px-5 py-2.5 shadow-[0_10px_30px_-12px_rgba(15,23,42,0.10)] ring-1 ring-slate-900/[0.05] backdrop-blur-2xl backdrop-saturate-150">
+          <button
+            type="button"
+            onClick={onBackToStorefront}
+            title="Back to Home"
+            className="inline-flex items-center gap-2.5 rounded-xl px-1.5 py-0.5 transition hover:opacity-80"
+          >
+            <BrandMark size={30} className="shadow-sm" />
+            <span className="text-[16px] font-bold tracking-tight text-slate-900">Zentio</span>
+          </button>
+
+          <div>
+            {onOpenOnboarding ? (
+              <button
+                type="button"
+                onClick={onOpenOnboarding}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F46E5] px-4 py-1.5 text-[13.5px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(79,70,229,0.65)] ring-1 ring-inset ring-white/20 transition hover:bg-indigo-700"
+              >
+                <span>Sign up</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
-          {onBackToStorefront ? (
-            <button
-              type="button"
-              onClick={onBackToStorefront}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
-            >
-              ← Plans &amp; Business Sign-Up
-            </button>
-          ) : (
-            <span className="text-xs text-slate-500">Retail &amp; supply chain platform</span>
-          )}
-        </header>
-
-        <div className="relative z-10 flex flex-1 items-center">
-          <motion.div
-            className="mx-auto w-full max-w-[400px] py-10"
-            variants={stagger()}
-            initial={reduce ? "show" : "hidden"}
-            animate="show"
-          >
-            <motion.div
-              variants={rise}
-              className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-100"
-            >
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute h-full w-full animate-ping rounded-full bg-blue-500 opacity-60" />
-                <span className="relative h-1.5 w-1.5 rounded-full bg-blue-600" />
-              </span>
-              Secure workspace access
-            </motion.div>
-            <motion.h1 variants={rise} className="mt-4 text-[30px] font-semibold tracking-tight text-slate-900">
-              Sign in to{" "}
-              <span className="bg-gradient-to-r from-blue-700 to-teal-500 bg-clip-text text-transparent">Zentio</span>
-            </motion.h1>
-            <motion.p variants={rise} className="mt-1.5 text-sm leading-relaxed text-slate-500">
-              Access your workspace with your username or work email. A sign-in notice is sent to the email on your account.
-            </motion.p>
-
-            <motion.form
-              variants={rise}
-              onSubmit={handleManualSubmit}
-              noValidate
-              className="relative mt-6 space-y-4 overflow-hidden rounded-2xl border border-slate-200 bg-white/90 p-6 pt-7 shadow-[0_20px_50px_-24px_rgba(30,64,175,0.3)] backdrop-blur"
-            >
-              <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-600 via-sky-400 to-teal-400" />
-              <Field id="tenant" label="Organization" icon={Building2}>
-                <select
-                  id="tenant"
-                  className={`${inputCls} appearance-none`}
-                  value={selectedTenant}
-                  onChange={(e) => setSelectedTenant(e.target.value)}
-                >
-                  {tenants.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              </Field>
-
-              <Field id="username" label="Username or email" icon={User}>
-                <input
-                  id="username"
-                  autoComplete="username"
-                  className={inputCls}
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="manager1 or manager1@zentio-erp.io"
-                />
-              </Field>
-
-              <Field
-                id="password"
-                label="Password"
-                icon={LockKeyhole}
-                hint={
-                  <AnimatePresence>
-                    {capsOn ? (
-                      <motion.span
-                        initial={{ opacity: 0, x: 6 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0 }}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-amber-600"
-                      >
-                        <TriangleAlert className="h-3 w-3" /> Caps Lock is on
-                      </motion.span>
-                    ) : null}
-                  </AnimatePresence>
-                }
-              >
-                <input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  className={`${inputCls} pr-11`}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  onKeyUp={(e) => setCapsOn(e.getModifierState("CapsLock"))}
-                  onBlur={() => setCapsOn(false)}
-                  placeholder="Enter your password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </Field>
-
-              <AnimatePresence initial={false}>
-                {error ? (
-                  <motion.div
-                    key="err"
-                    role="alert"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden"
-                  >
-                    <div className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                      <span>{error}</span>
-                    </div>
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
-
-              <motion.button
-                type="submit"
-                disabled={busy !== null}
-                whileTap={reduce ? undefined : { scale: 0.99 }}
-                className="group flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-700 to-blue-600 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(29,78,216,0.65)] transition hover:from-blue-800 hover:to-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-70"
-              >
-                {busy === "manual" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {busy === "manual" ? "Signing in" : "Sign in"}
-                {busy === "manual" ? null : (
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                )}
-              </motion.button>
-            </motion.form>
-
-            {demoMode ? (
-              <motion.section variants={rise} className="mt-8" aria-label="Quick sign-in for evaluators">
-                <div className="mb-2 flex items-center justify-between">
-                  <h2 className="text-[13px] font-semibold text-slate-800">Demo access</h2>
-                  <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 ring-1 ring-inset ring-blue-100">
-                    Demo mode
-                  </span>
-                </div>
-                <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200">
-                  {ROLE_DIRECTORY.map((r, i) => (
-                    <li key={r.username}>
-                      <button
-                        type="button"
-                        disabled={busy !== null || backendDown}
-                        onClick={() => void submit(r.username, DEMO_PASSWORD, r.username)}
-                        className="group flex w-full items-center gap-3 bg-white px-3 py-2.5 text-left transition hover:bg-slate-50 disabled:opacity-60"
-                      >
-                        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-xs font-semibold ring-1 ring-inset transition group-hover:scale-105 ${ROLE_TONES[i % ROLE_TONES.length]}`}>
-                          {busy === r.username ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : r.label.charAt(0)}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium text-slate-900">{r.label}</span>
-                          <span className="zx-mono block truncate text-[11px] text-slate-500">{r.username}</span>
-                        </span>
-                        <ChevronRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-700" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </motion.section>
-            ) : null}
-
-            {backendDown ? (
-              <motion.section variants={rise} className="mt-8 rounded-lg border border-amber-200 bg-amber-50 p-4">
-                <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
-                  <WifiOff className="h-4 w-4" /> Can&apos;t reach the server
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-amber-800">
-                  Start it with{" "}
-                  <code className="zx-mono rounded bg-amber-100 px-1.5 py-0.5">
-                    python project/main.py --seed --serve
-                  </code>
-                  , or explore the interface with sample data.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={onRetryHealth}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 transition hover:bg-amber-100"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" /> Retry
-                  </button>
-                  {ROLE_DIRECTORY.map((r) => (
-                    <button
-                      key={r.role}
-                      type="button"
-                      onClick={() => onOfflineDemo(r.role)}
-                      className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-                    >
-                      Offline: {r.label}
-                    </button>
-                  ))}
-                </div>
-              </motion.section>
-            ) : null}
-          </motion.div>
         </div>
+      </header>
 
-        <footer className="relative z-10 flex items-center justify-between text-xs text-slate-400">
-          <span>Zentio ERP · Team Neural Drift (SLIIT)</span>
-          <span>Innodata AI Catalyst &apos;26</span>
-        </footer>
-      </main>
-
-      {/* ================= SHOWCASE ================= */}
-      <aside className="relative hidden flex-col bg-gradient-to-b from-slate-50 to-blue-50/60 lg:flex">
-        {/* photo band */}
-        <div className="relative h-[270px] overflow-hidden bg-gradient-to-br from-blue-100 to-slate-200">
-          {!imageFailed ? (
-            <motion.img
-              key={imgIndex}
-              src={HERO_IMAGES[imgIndex]}
+      {/* Centered Minimalist Floating Split Card */}
+      <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-6 sm:px-6">
+        <motion.div
+          initial={reduce ? false : { opacity: 0, y: 16, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+          className="grid w-full max-w-[980px] grid-cols-1 overflow-hidden rounded-[30px] border border-white/95 bg-white/95 p-3 shadow-[0_36px_100px_-24px_rgba(15,23,42,0.22),0_0_0_1px_rgba(255,255,255,0.9)] backdrop-blur-2xl lg:grid-cols-12"
+        >
+          {/* LEFT: Inset Architectural Dark Brand Panel */}
+          <aside className="relative hidden flex-col items-center justify-between overflow-hidden rounded-[22px] bg-[#090D1F] p-8 text-center text-white ring-1 ring-inset ring-white/10 lg:col-span-5 lg:flex">
+            {/* Subtle background texture + obsidian-indigo/emerald glow + fine micro-dots */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/landing/gallery-warehouse-grn.jpg"
               alt=""
-              aria-hidden
-              onError={() => setImgIndex((i) => i + 1)}
-              className="absolute inset-0 h-full w-full object-cover"
-              initial={{ scale: 1.12, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: reduce ? 0 : 1.6, ease }}
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20 mix-blend-luminosity"
             />
-          ) : null}
-          <div aria-hidden className="absolute inset-0 bg-blue-700/25 mix-blend-multiply" />
-          <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-white via-white/80 to-white/0" />
-          <RouteOverlay reduce={reduce} />
-          <div aria-hidden className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-slate-50 to-transparent" />
-
-          <motion.div
-            className="relative flex h-full max-w-[400px] flex-col justify-center px-10 pb-10"
-            variants={stagger(0.09, 0.15)}
-            initial={reduce ? "show" : "hidden"}
-            animate="show"
-          >
-            <motion.span variants={rise} className="text-xs font-semibold text-blue-700">
-              AI-native ERP
-            </motion.span>
-            <motion.h2 variants={rise} className="mt-2 text-[28px] font-semibold leading-tight tracking-tight text-slate-900">
-              One workspace for inventory, purchasing and sales
-            </motion.h2>
-            <motion.p variants={rise} className="mt-2 text-sm leading-relaxed text-slate-600">
-              Real-time visibility across warehouses and stores, with an AI assistant that works inside your permissions.
-            </motion.p>
-          </motion.div>
-        </div>
-
-        <div className="relative z-10 -mt-14 flex flex-1 flex-col gap-5 px-10 pb-8">
-          <motion.div
-            initial={reduce ? false : { opacity: 0, y: 28 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3, duration: 0.7, ease }}
-            className="relative"
-          >
-            <DashboardPreview reduce={reduce} />
-            <motion.div
-              initial={reduce ? false : { opacity: 0, scale: 0.9, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ delay: reduce ? 0 : 2.3, type: "spring", stiffness: 260, damping: 20 }}
-              className="absolute -right-3 -top-4 flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-lg"
+            <div
               aria-hidden
-            >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                <CheckCircle2 className="h-4 w-4" />
-              </span>
-              <span>
-                <span className="block text-xs font-semibold text-slate-800">Purchase order approved</span>
-                <span className="block text-[11px] text-slate-500">Sample notification</span>
-              </span>
-            </motion.div>
-          </motion.div>
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_38%,rgba(79,70,229,0.42),rgba(9,13,31,0.94)_68%)]"
+            />
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -bottom-16 -right-12 h-56 w-56 rounded-full bg-emerald-500/15 blur-3xl"
+            />
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{
+                backgroundImage: "radial-gradient(rgba(255,255,255,0.09) 1px, transparent 1px)",
+                backgroundSize: "22px 22px",
+              }}
+            />
 
-          <motion.ul
-            className="grid grid-cols-3 gap-4"
-            variants={stagger(0.1, 0.9)}
-            initial={reduce ? "show" : "hidden"}
-            animate="show"
-          >
-            {FEATURES.map((f) => (
-              <motion.li key={f.title} variants={rise}>
-                <span className={`flex h-8 w-8 items-center justify-center rounded-lg ring-1 ring-inset ${f.tone}`}>
-                  <f.icon className="h-4 w-4" />
-                </span>
-                <div className="mt-2 text-[13px] font-semibold text-slate-900">{f.title}</div>
-                <div className="mt-0.5 text-xs leading-relaxed text-slate-500">{f.text}</div>
-              </motion.li>
-            ))}
-          </motion.ul>
+            <div className="relative z-10 w-full" />
 
-          {/* system status */}
-          <motion.div
-            initial={reduce ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 1.1, duration: 0.5, ease }}
-            className="mt-auto overflow-hidden rounded-xl border border-slate-200 bg-white"
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2">
-              <span className="text-xs font-semibold text-slate-700">System status</span>
-              <span className="text-xs text-slate-400">Live from /api/health</span>
-            </div>
-            <div className="grid grid-cols-3 divide-x divide-slate-100">
-              <StatusCell
-                label="API"
-                value={healthLoading ? "Checking" : backendDown ? "Unreachable" : "Operational"}
-                sub="/api/health"
-                dot={apiDot}
-                loading={healthLoading}
-              />
-              <StatusCell
-                label="Database"
-                value={db.stateLabel}
-                sub={db.label}
-                dot={TONE_DOT[db.tone]}
-                loading={healthLoading}
-              />
-              <StatusCell
-                label="AI engine"
-                value={health ? (chain.length ? "Live models" : "Rule engine") : healthLoading ? "Checking" : "Unavailable"}
-                sub={health ? `${health.llm.configured_key_count}/${health.llm.max_key_slots} keys` : "No data"}
-                dot={health ? (chain.length ? "bg-emerald-500" : "bg-amber-500") : "bg-slate-300"}
-                loading={healthLoading}
-              />
-            </div>
-            <div className="space-y-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-600">
-                    <div className="flex items-start gap-2">
-                      <Database className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                      <div>
-                        <div>{db.detail}</div>
-                        {health?.database?.failover_policy ? (
-                          <div className="mt-0.5 text-slate-500">
-                            Failover: <span className="zx-mono">{health.database.failover_policy}</span>
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <Cpu className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                      <div className="min-w-0">
-                        {chain.length === 0 ? (
-                          <div>
-                            {health
-                              ? "No live keys configured. The built-in rule engine handles requests."
-                              : "Waiting for the server."}
-                          </div>
-                        ) : (
-                          <ol className="space-y-1">
-                            {chain.map((s) => (
-                              <li key={s.slot} className="flex gap-2">
-                                <span className="zx-mono w-12 shrink-0 text-blue-700">{s.slot}</span>
-                                <span className="zx-mono truncate">
-                                  {s.provider} · {s.model.replace(/^[^/]+\//, "")}
-                                </span>
-                              </li>
-                            ))}
-                          </ol>
-                        )}
-                        <div className="mt-1 text-slate-500">Models fail over in order, then the rule engine.</div>
-                      </div>
+            {/* Luminous Frosted Double-Glass Emblem Centerpiece + Subtle Pulse Arc */}
+            <div className="relative z-10 flex flex-col items-center">
+              <motion.div
+                animate={reduce ? undefined : { y: [0, -5, 0] }}
+                transition={{ duration: 5.5, repeat: Infinity, ease: "easeInOut" }}
+                className="relative flex items-center justify-center"
+              >
+                <div
+                  aria-hidden
+                  className="absolute h-32 w-32 rounded-full bg-indigo-500/30 blur-2xl"
+                />
+                <div className="relative flex h-24 w-24 items-center justify-center rounded-[28px] border border-white/25 bg-gradient-to-b from-white/20 via-white/8 to-transparent p-1.5 shadow-[0_20px_60px_-10px_rgba(79,70,229,0.75)] backdrop-blur-xl">
+                  <div className="flex h-full w-full items-center justify-center rounded-[22px] bg-[#0B1026]/80 ring-1 ring-inset ring-white/15">
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4F46E5] via-indigo-500 to-sky-400 shadow-lg ring-1 ring-white/35">
+                      <BrandMark size={34} />
                     </div>
                   </div>
-          </motion.div>
-        </div>
-      </aside>
+                </div>
+              </motion.div>
+
+              <svg
+                viewBox="0 0 220 28"
+                fill="none"
+                aria-hidden
+                className="mt-7 h-5 w-48 opacity-90"
+              >
+                <defs>
+                  <linearGradient id="minimalPulseGrad" x1="10" y1="14" x2="210" y2="14" gradientUnits="userSpaceOnUse">
+                    <stop offset="0" stopColor="#818CF8" stopOpacity="0.3" />
+                    <stop offset="0.5" stopColor="#38BDF8" stopOpacity="0.95" />
+                    <stop offset="1" stopColor="#34D399" stopOpacity="0.45" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M10 14 Q 110 2 210 14"
+                  stroke="rgba(255,255,255,0.14)"
+                  strokeWidth="1.5"
+                  strokeDasharray="3 4"
+                />
+                <motion.path
+                  d="M10 14 Q 110 2 210 14"
+                  stroke="url(#minimalPulseGrad)"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  initial={reduce ? false : { pathLength: 0 }}
+                  animate={{ pathLength: 1 }}
+                  transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1] }}
+                />
+                <circle cx="10" cy="14" r="2.5" fill="#818CF8" />
+                <circle cx="110" cy="8" r="3.5" fill="#38BDF8" />
+                <circle cx="210" cy="14" r="2.5" fill="#34D399" />
+              </svg>
+            </div>
+
+            {/* Clean 2-Line Editorial Headline */}
+            <div className="relative z-10 pb-2">
+              <h2 className="text-[24px] font-bold leading-snug tracking-tight text-white">
+                Smart retail,{" "}
+                <span className="bg-gradient-to-r from-indigo-300 via-sky-300 to-emerald-300 bg-clip-text text-transparent">
+                  simplified.
+                </span>
+              </h2>
+              <p className="mt-2 text-sm text-slate-300/90">
+                POS, stock, and suppliers in one workspace.
+              </p>
+            </div>
+          </aside>
+
+          {/* RIGHT: Clean Airy White Sign-In Form */}
+          <section className="flex flex-col items-center justify-center p-7 sm:p-10 lg:col-span-7">
+            <div className="w-full max-w-[360px]">
+              <div className="flex flex-col items-center text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-[0_6px_18px_-6px_rgba(15,23,42,0.12)]">
+                  <BrandMark size={36} />
+                </div>
+                <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-950">
+                  Welcome back
+                </h1>
+                <p className="mt-1 text-sm text-slate-500">
+                  Sign in to your Zentio account
+                </p>
+              </div>
+
+              <form onSubmit={handleManualSubmit} className="mt-6 space-y-4">
+                <div>
+                  <label htmlFor="username-input" className="block text-xs font-semibold text-slate-700">
+                    Email or username
+                  </label>
+                  <div className="relative mt-1.5">
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="username-input"
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      autoComplete="username"
+                      placeholder="name@company.com"
+                      disabled={busy !== null}
+                      className="h-11 w-full rounded-xl border border-slate-200/90 bg-slate-50/55 pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition hover:border-slate-300 focus:border-[#4F46E5] focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="password-input" className="block text-xs font-semibold text-slate-700">
+                      Password
+                    </label>
+                    {capsLock ? (
+                      <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
+                        Caps Lock
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="relative mt-1.5">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="password-input"
+                      type={showPassword ? "text" : "password"}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      onKeyUp={(e) => setCapsLock(e.getModifierState("CapsLock"))}
+                      autoComplete="current-password"
+                      placeholder="Enter password"
+                      disabled={busy !== null}
+                      className="h-11 w-full rounded-xl border border-slate-200/90 bg-slate-50/55 pl-10 pr-10 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition hover:border-slate-300 focus:border-[#4F46E5] focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition hover:text-slate-700"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {error ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+                  >
+                    {error}
+                  </div>
+                ) : null}
+
+                <button
+                  type="submit"
+                  disabled={busy !== null}
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#4F46E5] to-indigo-600 px-4 text-sm font-semibold text-white shadow-[0_12px_28px_-8px_rgba(79,70,229,0.72)] ring-1 ring-inset ring-white/20 transition hover:from-indigo-600 hover:to-indigo-700 disabled:opacity-60"
+                >
+                  <span>{busy === "manual" ? "Signing in..." : "Sign in"}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+
+              {/* Clean Minimal Demo Role Selector */}
+              <div className="mt-6">
+                <div className="relative flex items-center py-1">
+                  <div className="flex-grow border-t border-slate-200/80" />
+                  <span className="mx-3 shrink-0 text-[11px] font-medium text-slate-400">
+                    Demo access
+                  </span>
+                  <div className="flex-grow border-t border-slate-200/80" />
+                </div>
+
+                <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+                  {ROLE_DIRECTORY.map((r) => {
+                    const isBusy = busy === r.role;
+                    return (
+                      <button
+                        key={r.role}
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => handleDemo(r.role, r.username)}
+                        title={`Sign in as ${r.label}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-[#4F46E5] disabled:opacity-50"
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#4F46E5]/60" />
+                        <span>{isBusy ? "Opening..." : ROLE_SHORT_LABEL[r.role]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {onOpenOnboarding ? (
+                <p className="mt-6 text-center text-xs text-slate-500">
+                  New here?{" "}
+                  <button
+                    type="button"
+                    onClick={onOpenOnboarding}
+                    className="font-semibold text-[#4F46E5] transition hover:text-indigo-700 hover:underline"
+                  >
+                    Create an account
+                  </button>
+                </p>
+              ) : null}
+            </div>
+          </section>
+        </motion.div>
+      </main>
     </div>
   );
 }
