@@ -97,6 +97,11 @@ export async function postPosSale(
   payload: {
     discount_pct: number;
     lines: Array<{ item_id: number; quantity: number }>;
+    payment_method?: string;
+    tender_amount?: number;
+    card_last4?: string;
+    bank_name?: string;
+    transaction_ref?: string;
   }
 ): Promise<{
   ok: boolean;

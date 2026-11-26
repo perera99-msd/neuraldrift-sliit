@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, Printer, Receipt, X } from "lucide-react";
+import { CheckCircle2, CreditCard, Printer, Receipt, Smartphone, Wallet, X } from "lucide-react";
 import { SaleReceipt } from "@/types/erp";
 
 interface XPrinterReceiptModalProps {
@@ -24,7 +24,9 @@ function formatReceiptDate(iso: string): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
+  // Display in Colombo local time
+  return d.toLocaleString("en-LK", {
+    timeZone: "Asia/Colombo",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -32,6 +34,20 @@ function formatReceiptDate(iso: string): string {
     minute: "2-digit",
     second: "2-digit",
   });
+}
+
+function maskCard(last4: string): string {
+  if (!last4 || last4.length !== 4) return "";
+  return `**** **** **** ${last4}`;
+}
+
+function paymentMethodLabel(method?: string): string {
+  switch ((method || "CASH").toUpperCase()) {
+    case "CASH": return "Cash Payment";
+    case "CARD": return "Card Payment";
+    case "MOBILE": return "Mobile Wallet";
+    default: return method || "Cash Payment";
+  }
 }
 
 function buildThermalPrintHtml(receipt: SaleReceipt, paperWidth: PaperWidth): string {
@@ -46,12 +62,29 @@ function buildThermalPrintHtml(receipt: SaleReceipt, paperWidth: PaperWidth): st
         <td colspan="3" class="item-name">${escapeHtml(ln.item_name)} <span class="sku">(${escapeHtml(ln.sku)})</span></td>
       </tr>
       <tr class="item-meta">
-        <td>${ln.quantity} x $${ln.unit_price.toFixed(2)}</td>
+        <td>${ln.quantity} x Rs.${ln.unit_price.toFixed(2)}</td>
         <td></td>
-        <td class="right">$${ln.line_total.toFixed(2)}</td>
+        <td class="right">Rs.${ln.line_total.toFixed(2)}</td>
       </tr>`
     )
     .join("");
+
+  const pm = (receipt.payment_method || "CASH").toUpperCase();
+  const paymentRows = `
+    <div class="kv"><span>Payment Method:</span><span>${escapeHtml(paymentMethodLabel(pm))}</span></div>
+    ${pm === "CASH" && (receipt.tender_amount ?? 0) > 0 ? `
+      <div class="kv"><span>Cash Tendered:</span><span>Rs.${(receipt.tender_amount ?? 0).toFixed(2)}</span></div>
+      <div class="kv"><span>Change Given:</span><span>Rs.${(receipt.change_amount ?? 0).toFixed(2)}</span></div>
+    ` : ""}
+    ${pm === "CARD" && receipt.card_last4 ? `
+      <div class="kv"><span>Card:</span><span>${escapeHtml(maskCard(receipt.card_last4))}</span></div>
+      ${receipt.bank_name ? `<div class="kv"><span>Bank:</span><span>${escapeHtml(receipt.bank_name)}</span></div>` : ""}
+      ${receipt.transaction_ref ? `<div class="kv"><span>Ref:</span><span>${escapeHtml(receipt.transaction_ref)}</span></div>` : ""}
+    ` : ""}
+    ${pm === "MOBILE" && receipt.transaction_ref ? `
+      <div class="kv"><span>Wallet:</span><span>${escapeHtml(receipt.transaction_ref)}</span></div>
+    ` : ""}
+  `;
 
   return `<!DOCTYPE html>
 <html>
@@ -63,9 +96,7 @@ function buildThermalPrintHtml(receipt: SaleReceipt, paperWidth: PaperWidth): st
       size: ${pageWidthMm}mm auto;
       margin: 2mm;
     }
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
     body {
       margin: 0;
       padding: 4mm 2mm;
@@ -92,6 +123,7 @@ function buildThermalPrintHtml(receipt: SaleReceipt, paperWidth: PaperWidth): st
     .item-meta td { padding-bottom: 2px; font-size: ${fontSizePx - 1}px; }
     .total-row { font-size: ${fontSizePx + 2}px; font-weight: 700; margin-top: 4px; }
     .void-stamp { border: 1px solid #000; padding: 2px 4px; margin: 4px 0; font-weight: 700; text-align: center; }
+    .payment-section { margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -108,10 +140,9 @@ function buildThermalPrintHtml(receipt: SaleReceipt, paperWidth: PaperWidth): st
   <div class="kv"><span>Invoice No:</span><span>${escapeHtml(receipt.invoice_number)}</span></div>
   <div class="kv"><span>Bill Type:</span><span>${escapeHtml(receipt.transaction_type)}</span></div>
   <div class="kv"><span>Sale Date:</span><span>${escapeHtml(formatReceiptDate(receipt.sale_timestamp))}</span></div>
-  <div class="kv"><span>Printed Date:</span><span>${escapeHtml(formatReceiptDate(receipt.printed_at))}</span></div>
+  <div class="kv"><span>Printed:</span><span>${escapeHtml(formatReceiptDate(receipt.printed_at))}</span></div>
   <div class="kv"><span>Cashier:</span><span>${escapeHtml(receipt.cashier_username)} (${escapeHtml(receipt.cashier_role)})</span></div>
-  <div class="kv"><span>Printed By:</span><span>${escapeHtml(receipt.printed_by_username)} (${escapeHtml(receipt.printed_by_role)})</span></div>
-  <div class="kv"><span>Tenant:</span><span>${escapeHtml(receipt.tenant_id)}</span></div>
+  <div class="kv"><span>Printed By:</span><span>${escapeHtml(receipt.printed_by_username)}</span></div>
 
   <div class="divider"></div>
 
@@ -130,15 +161,20 @@ function buildThermalPrintHtml(receipt: SaleReceipt, paperWidth: PaperWidth): st
 
   <div class="divider"></div>
 
-  <div class="kv"><span>Subtotal</span><span>$${receipt.subtotal.toFixed(2)}</span></div>
-  <div class="kv"><span>Discount (${receipt.discount_pct.toFixed(1)}%)</span><span>-$${receipt.discount_amount.toFixed(2)}</span></div>
-  <div class="kv total-row"><span>TOTAL</span><span>$${receipt.total_amount.toFixed(2)}</span></div>
+  <div class="kv"><span>Subtotal</span><span>Rs.${receipt.subtotal.toFixed(2)}</span></div>
+  <div class="kv"><span>Discount (${receipt.discount_pct.toFixed(1)}%)</span><span>-Rs.${receipt.discount_amount.toFixed(2)}</span></div>
+  <div class="kv total-row"><span>TOTAL</span><span>Rs.${receipt.total_amount.toFixed(2)}</span></div>
 
   <div class="divider"></div>
+  <div class="payment-section">
+    ${paymentRows}
+  </div>
+  <div class="divider"></div>
+
   <div class="center muted">
     <div>DB Sale ID: #${receipt.sale_id}</div>
-    <div>Thank you for your business!</div>
-    <div>Zentio ERP • X-Printer Thermal Receipt</div>
+    <div>Thank you for shopping with us!</div>
+    <div>Zentio ERP &bull; X-Printer Thermal Receipt</div>
   </div>
 </body>
 </html>`;
@@ -174,13 +210,10 @@ export function printThermalReceipt(receipt: SaleReceipt, paperWidth: PaperWidth
       iframe.contentWindow?.print();
     } finally {
       window.setTimeout(() => {
-        if (iframe.parentNode) {
-          iframe.parentNode.removeChild(iframe);
-        }
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
       }, 1500);
     }
   };
-
   window.setTimeout(triggerPrint, 120);
 }
 
@@ -195,6 +228,8 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
     setPrintedNotice(true);
     window.setTimeout(() => setPrintedNotice(false), 3000);
   };
+
+  const pm = (receipt.payment_method || "CASH").toUpperCase();
 
   return (
     <div
@@ -215,7 +250,6 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
               </p>
             </div>
           </div>
-
           <div className="flex items-center gap-2">
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
               {(["80mm", "58mm"] as PaperWidth[]).map((w) => (
@@ -224,9 +258,7 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
                   type="button"
                   onClick={() => setPaperWidth(w)}
                   className={`rounded-md px-2 py-1 transition ${
-                    paperWidth === w
-                      ? "bg-indigo-600 text-white"
-                      : "text-slate-600 hover:bg-slate-100"
+                    paperWidth === w ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-100"
                   }`}
                 >
                   {w}
@@ -251,58 +283,37 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
               paperWidth === "58mm" ? "max-w-[260px]" : "max-w-[340px]"
             }`}
           >
-            {/* Company Info */}
+            {/* Company */}
             <div className="text-center">
-              <div className="text-sm font-bold uppercase tracking-wide text-slate-950">
-                {receipt.company_name}
-              </div>
+              <div className="text-sm font-bold uppercase tracking-wide text-slate-950">{receipt.company_name}</div>
               <div className="text-[10px] text-slate-600">{receipt.company_address}</div>
               <div className="text-[10px] text-slate-600">Tel: {receipt.company_phone}</div>
               <div className="text-[10px] text-slate-600">Email: {receipt.company_email}</div>
             </div>
 
             <div className="my-2.5 border-t border-dashed border-slate-400" />
-
             {receipt.is_voided && (
               <div className="mb-2 border border-rose-500 bg-rose-50 py-1 text-center text-[11px] font-bold text-rose-700">
                 *** VOIDED TRANSACTION ***
               </div>
             )}
 
-            {/* Invoice / Metadata */}
+            {/* Metadata */}
             <div className="space-y-1 text-[10px]">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Invoice No:</span>
-                <span className="font-bold text-slate-900">{receipt.invoice_number}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Bill Type:</span>
-                <span className="font-bold text-indigo-700">{receipt.transaction_type}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Sale Date:</span>
-                <span>{formatReceiptDate(receipt.sale_timestamp)}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Printed Date:</span>
-                <span>{formatReceiptDate(receipt.printed_at)}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Cashier:</span>
-                <span>
-                  {receipt.cashier_username} ({receipt.cashier_role})
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Printed By:</span>
-                <span className="font-semibold">
-                  {receipt.printed_by_username} ({receipt.printed_by_role})
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Tenant:</span>
-                <span>{receipt.tenant_id}</span>
-              </div>
+              {[
+                ["Invoice No:", receipt.invoice_number],
+                ["Bill Type:", receipt.transaction_type],
+                ["Sale Date:", formatReceiptDate(receipt.sale_timestamp)],
+                ["Printed:", formatReceiptDate(receipt.printed_at)],
+                ["Cashier:", `${receipt.cashier_username} (${receipt.cashier_role})`],
+                ["Printed By:", `${receipt.printed_by_username} (${receipt.printed_by_role})`],
+                ["Tenant:", receipt.tenant_id],
+              ].map(([label, val]) => (
+                <div key={label} className="flex justify-between gap-2">
+                  <span className="text-slate-500">{label}</span>
+                  <span className="font-semibold">{val}</span>
+                </div>
+              ))}
             </div>
 
             <div className="my-2.5 border-t border-dashed border-slate-400" />
@@ -310,7 +321,7 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
             {/* Line Items */}
             <div className="space-y-1.5">
               <div className="flex justify-between border-b border-dashed border-slate-300 pb-1 text-[10px] font-bold text-slate-600">
-                <span>ITEM / QTY x PRICE</span>
+                <span>ITEM / QTY × PRICE</span>
                 <span>AMOUNT</span>
               </div>
               {receipt.lines.map((ln) => (
@@ -320,12 +331,8 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
                     <span className="font-normal text-slate-500">({ln.sku})</span>
                   </div>
                   <div className="flex justify-between text-[10px] text-slate-600">
-                    <span>
-                      {ln.quantity} x ${ln.unit_price.toFixed(2)}
-                    </span>
-                    <span className="font-semibold text-slate-900">
-                      ${ln.line_total.toFixed(2)}
-                    </span>
+                    <span>{ln.quantity} × Rs.{ln.unit_price.toFixed(2)}</span>
+                    <span className="font-semibold text-slate-900">Rs.{ln.line_total.toFixed(2)}</span>
                   </div>
                 </div>
               ))}
@@ -336,30 +343,77 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
             {/* Totals */}
             <div className="space-y-1 text-[11px]">
               <div className="flex justify-between">
-                <span>Subtotal</span>
-                <span>${receipt.subtotal.toFixed(2)}</span>
+                <span>Subtotal</span><span>Rs.{receipt.subtotal.toFixed(2)}</span>
               </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Discount ({receipt.discount_pct.toFixed(1)}%)</span>
-                <span>-${receipt.discount_amount.toFixed(2)}</span>
-              </div>
+              {receipt.discount_pct > 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>Discount ({receipt.discount_pct.toFixed(1)}%)</span>
+                  <span>-Rs.{receipt.discount_amount.toFixed(2)}</span>
+                </div>
+              )}
               <div className="flex justify-between pt-1 text-sm font-bold text-slate-950">
-                <span>TOTAL</span>
-                <span>${receipt.total_amount.toFixed(2)}</span>
+                <span>TOTAL</span><span>Rs.{receipt.total_amount.toFixed(2)}</span>
               </div>
             </div>
 
             <div className="my-2.5 border-t border-dashed border-slate-400" />
 
+            {/* Payment Info */}
+            <div className="space-y-1 text-[10px]">
+              <div className="flex items-center gap-1 font-bold text-slate-700">
+                {pm === "CARD" ? <CreditCard className="h-3 w-3" /> : pm === "MOBILE" ? <Smartphone className="h-3 w-3" /> : <Wallet className="h-3 w-3" />}
+                <span>Payment: {paymentMethodLabel(pm)}</span>
+              </div>
+              {pm === "CASH" && (receipt.tender_amount ?? 0) > 0 && (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Cash Tendered:</span>
+                    <span className="font-semibold">Rs.{(receipt.tender_amount ?? 0).toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Change Given:</span>
+                    <span className="font-semibold text-emerald-700">Rs.{(receipt.change_amount ?? 0).toFixed(2)}</span>
+                  </div>
+                </>
+              )}
+              {pm === "CARD" && receipt.card_last4 && (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Card No:</span>
+                    <span className="font-mono font-semibold tracking-widest">{maskCard(receipt.card_last4)}</span>
+                  </div>
+                  {receipt.bank_name && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Bank:</span>
+                      <span className="font-semibold">{receipt.bank_name}</span>
+                    </div>
+                  )}
+                  {receipt.transaction_ref && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Ref No:</span>
+                      <span className="font-semibold">{receipt.transaction_ref}</span>
+                    </div>
+                  )}
+                </>
+              )}
+              {pm === "MOBILE" && receipt.transaction_ref && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Wallet Ref:</span>
+                  <span className="font-semibold">{receipt.transaction_ref}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="my-2.5 border-t border-dashed border-slate-400" />
             <div className="text-center text-[10px] text-slate-500">
-              <div>DB Sale Record: #{receipt.sale_id}</div>
-              <div>Thank you for your business!</div>
-              <div>Zentio ERP • X-Printer Ready</div>
+              <div>DB Sale ID: #{receipt.sale_id}</div>
+              <div>Thank you for shopping with us!</div>
+              <div>Zentio ERP • X-Printer Thermal Receipt</div>
             </div>
           </div>
         </div>
 
-        {/* Footer Actions */}
+        {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-3">
           {printedNotice ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
