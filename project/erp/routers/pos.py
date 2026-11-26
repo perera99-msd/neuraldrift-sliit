@@ -17,7 +17,7 @@ try:
 except ImportError:  # pragma: no cover
     from config import get_settings
 
-from ..auth import can_view_cost, get_current_user, require_roles
+from ..auth import can_view_cost, get_current_user, require_approved_onboarding, require_roles
 from ..rbac import require_task
 from ..database import get_db
 from ..email_service import get_colombo_now
@@ -401,6 +401,7 @@ async def get_sale_receipt(
 @router.post("/sales", response_model=POSSaleResponse, status_code=status.HTTP_201_CREATED)
 async def create_sale(
     payload: SaleCreate,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(
         require_task("pos:checkout")
     ),
@@ -542,6 +543,7 @@ async def create_sale(
 @router.post("/sales/{sale_id}/void", response_model=SaleResponse)
 async def void_sale(
     sale_id: int,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(
         require_task("pos:void_sale")
     ),

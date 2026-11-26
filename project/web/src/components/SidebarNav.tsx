@@ -16,6 +16,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
   Boxes,
+  Building2,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
@@ -36,6 +37,7 @@ type NavItem = {
   tile: string; // inactive icon tile colours
   grad: string; // active highlight gradient
   requiredTasks: string[];
+  platformAdminOnly?: boolean;
 };
 
 const GROUPS: Array<{ title: string; items: NavItem[] }> = [
@@ -53,6 +55,15 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { id: "approvals", label: "Approvals & POs", icon: CheckSquare, tile: "bg-amber-500/15 text-amber-300", grad: "from-amber-500 to-orange-500", requiredTasks: ["po:view", "po:create", "po:approve"] },
       { id: "traces", label: "Agent Traces", icon: Activity, tile: "bg-fuchsia-500/15 text-fuchsia-300", grad: "from-violet-600 to-fuchsia-500", requiredTasks: ["traces:view"] },
       { id: "rbac", label: "Role & Access", icon: ShieldCheck, tile: "bg-rose-500/15 text-rose-300", grad: "from-rose-600 to-pink-500", requiredTasks: ["rbac:manage_roles", "rbac:manage_users"] },
+      {
+        id: "saas_tenants",
+        label: "SaaS Tenants",
+        icon: Building2,
+        tile: "bg-cyan-500/15 text-cyan-300",
+        grad: "from-cyan-600 to-indigo-600",
+        requiredTasks: [],
+        platformAdminOnly: true,
+      },
     ],
   },
 ];
@@ -71,7 +82,10 @@ interface SidebarNavProps {
   mobileOpen: boolean;
   onMobileClose: () => void;
   pendingApprovalCount: number;
+  pendingSaasCount?: number;
+  isPlatformAdmin?: boolean;
   session: AuthSession;
+  isOnboardingLocked?: boolean;
   onSignOut: () => void;
 }
 
@@ -110,7 +124,10 @@ function NavBody({
   activeTab,
   onTabChange,
   pendingApprovalCount,
+  pendingSaasCount = 0,
+  isPlatformAdmin = false,
   session,
+  isOnboardingLocked = false,
   onSignOut,
 }: Omit<SidebarNavProps, "collapsed" | "onToggleCollapse" | "mobileOpen" | "onMobileClose"> & {
   compact: boolean;
@@ -125,6 +142,7 @@ function NavBody({
   const visibleGroups = GROUPS.map((g) => ({
     ...g,
     items: g.items.filter((it) => {
+      if (it.platformAdminOnly) return isPlatformAdmin;
       if (userPerms) return it.requiredTasks.some((t) => userPerms.includes(t));
       return it.id !== "rbac" || session.role === "Admin";
     }),
@@ -146,7 +164,12 @@ function NavBody({
             <div className="space-y-1">
               {group.items.map(({ id, label, icon: Icon, tile, grad }) => {
                 const active = id === activeTab;
-                const badge = id === "approvals" && pendingApprovalCount > 0 ? pendingApprovalCount : 0;
+                const badge =
+                  id === "approvals" && pendingApprovalCount > 0
+                    ? pendingApprovalCount
+                    : id === "saas_tenants" && pendingSaasCount > 0
+                      ? pendingSaasCount
+                      : 0;
                 const delay = 0.05 + order++ * 0.05;
                 return (
                   <motion.div
@@ -256,9 +279,16 @@ function NavBody({
           {!compact ? (
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold text-white">{session.username}</div>
-              <span className="mt-0.5 inline-block rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold text-indigo-200 ring-1 ring-indigo-400/30">
-                {roleLabel}
-              </span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                <span className="inline-block rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold text-indigo-200 ring-1 ring-indigo-400/30">
+                  {roleLabel}
+                </span>
+                {isOnboardingLocked ? (
+                  <span className="inline-block rounded-full bg-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/40">
+                    Preview
+                  </span>
+                ) : null}
+              </div>
             </div>
           ) : null}
         </div>
@@ -319,10 +349,22 @@ export function SidebarNav(props: SidebarNavProps) {
         </motion.button>
 
         <BrandBanner compact={collapsed}>
-          <BrandMark size={32} />
+          {rest.session.logo_url && rest.session.logo_url !== "/zentio-mark.svg" ? (
+            <img
+              src={rest.session.logo_url}
+              alt=""
+              className="h-8 w-8 shrink-0 rounded-lg bg-white object-contain p-0.5"
+            />
+          ) : (
+            <BrandMark size={32} />
+          )}
           {!collapsed ? (
             <div className="min-w-0">
-              <div className="text-[15px] font-bold tracking-tight text-white">Zentio ERP</div>
+              <div className="truncate text-[15px] font-bold tracking-tight text-white">
+                {rest.session.business_name && rest.session.tenantId !== "tenant_demo"
+                  ? rest.session.business_name
+                  : "Zentio ERP"}
+              </div>
               <div className="truncate text-[11px] text-indigo-200/80">AI-native workspace</div>
             </div>
           ) : null}

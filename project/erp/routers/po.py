@@ -14,7 +14,7 @@ try:
 except ImportError:  # pragma: no cover
     from config import get_settings
 
-from ..auth import can_view_cost, require_roles
+from ..auth import can_view_cost, require_approved_onboarding, require_roles
 from ..database import get_db
 from ..models import (
     Employee,
@@ -121,6 +121,7 @@ async def get_purchase_order(
 @router.post("/", response_model=PurchaseOrderResponse, status_code=status.HTTP_201_CREATED)
 async def create_purchase_order(
     payload: PurchaseOrderCreate,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(
         require_roles(EmployeeRole.PURCHASING_OFFICER, EmployeeRole.MANAGER, EmployeeRole.ADMIN)
     ),
@@ -196,6 +197,7 @@ async def create_purchase_order(
 async def update_purchase_order_status(
     po_id: int,
     payload: PurchaseOrderStatusUpdate,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(
         require_roles(EmployeeRole.PURCHASING_OFFICER, EmployeeRole.MANAGER, EmployeeRole.ADMIN)
     ),

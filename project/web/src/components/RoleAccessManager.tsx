@@ -17,6 +17,7 @@ import {
   Check,
   CheckCircle2,
   Edit3,
+  Infinity as InfinityIcon,
   KeyRound,
   Lock,
   Plus,
@@ -35,12 +36,14 @@ import {
   Role,
   RoleDefinitionRecord,
   TaskCatalogItem,
+  TenantSeatQuotaSummary,
 } from "@/types/erp";
 import {
   createRbacRole,
   createRbacUser,
   deleteRbacRole,
   deleteRbacUser,
+  fetchRbacQuotas,
   fetchRbacRoles,
   fetchRbacTaskCatalog,
   fetchRbacUsers,
@@ -51,6 +54,7 @@ import {
 interface RoleAccessManagerProps {
   token: string | null;
   isOnline: boolean;
+  isOnboardingLocked?: boolean;
   currentUsername: string;
   currentRole: string;
   permissions: string[];
@@ -199,6 +203,7 @@ const Label = ({ children }: { children: React.ReactNode }) => (
 export function RoleAccessManager({
   token,
   isOnline,
+  isOnboardingLocked = false,
   currentUsername,
   currentRole,
   permissions,
@@ -209,6 +214,7 @@ export function RoleAccessManager({
   const [tasks, setTasks] = useState<TaskCatalogItem[]>([]);
   const [roles, setRoles] = useState<RoleDefinitionRecord[]>([]);
   const [users, setUsers] = useState<EmployeeAccount[]>([]);
+  const [seatQuotas, setSeatQuotas] = useState<TenantSeatQuotaSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -239,18 +245,23 @@ export function RoleAccessManager({
   const [uRole, setURole] = useState("Cashier");
   const [savingUser, setSavingUser] = useState(false);
 
-  const canManageRoles = permissions.length === 0 || permissions.includes("rbac:manage_roles");
-  const canManageUsers = permissions.length === 0 || permissions.includes("rbac:manage_users");
+  const canManageRoles =
+    !isOnboardingLocked && (permissions.length === 0 || permissions.includes("rbac:manage_roles"));
+  const canManageUsers =
+    !isOnboardingLocked && (permissions.length === 0 || permissions.includes("rbac:manage_users"));
 
   const loadAll = useCallback(async () => {
     if (!token || !isOnline) return;
     setLoading(true);
     setError("");
     try {
-      const [tRes, rRes, uRes] = await Promise.all([
+      const [tRes, rRes, uRes, qRes] = await Promise.all([
         fetchRbacTaskCatalog(token),
         fetchRbacRoles(token),
-        canManageUsers ? fetchRbacUsers(token) : Promise.resolve({ ok: true, users: [] as EmployeeAccount[] }),
+        canManageUsers
+          ? fetchRbacUsers(token)
+          : Promise.resolve({ ok: true, users: [] as EmployeeAccount[], quotas: undefined }),
+        fetchRbacQuotas(token),
       ]);
       if (tRes.ok) setTasks(tRes.tasks);
       if (rRes.ok) {
@@ -263,7 +274,13 @@ export function RoleAccessManager({
       } else if (rRes.errorMessage) {
         setError(rRes.errorMessage);
       }
-      if (uRes.ok) setUsers(uRes.users);
+      if (uRes.ok) {
+        setUsers(uRes.users);
+        if (uRes.quotas) setSeatQuotas(uRes.quotas);
+      }
+      if (qRes.ok && qRes.quotas) {
+        setSeatQuotas(qRes.quotas);
+      }
     } catch (e) {
       setError(String(e));
     } finally {
@@ -388,7 +405,12 @@ export function RoleAccessManager({
     setUEmail("");
     setUContact("");
     setUPassword("");
-    setURole(roles[0]?.name || "Cashier");
+    // Default to first role whose base seat bucket is not full
+    const firstAvailable = roles.find((r) => {
+      const q = seatQuotas?.role_quotas?.[r.base_role];
+      return !q || q.unlimited || !q.at_limit;
+    });
+    setURole(firstAvailable?.name || roles[0]?.name || "Cashier");
     setShowUserModal(true);
     setError("");
   };
@@ -571,11 +593,11 @@ export function RoleAccessManager({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="relative inline-flex rounded-xl bg-slate-100 p-1" role="tablist">
+          <div className="relative inline-flex flex-wrap rounded-xl bg-slate-100 p-1" role="tablist">
             {(
               [
-                { id: "roles", label: `Roles and tasks (${roles.length})`, icon: Shield },
-                { id: "users", label: `Users and assignment (${users.length})`, icon: Users },
+                { id: "roles", label: `Roles & Permissions (${roles.length})`, icon: Shield },
+                { id: "users", label: `Employees & Seat Quotas (${users.length})`, icon: Users },
               ] as const
             ).map((t) => {
               const active = subTab === t.id;
@@ -636,7 +658,7 @@ export function RoleAccessManager({
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-4">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-900">Defined roles</h3>
-                {canManageRoles && (
+                {canManageRoles ? (
                   <button
                     type="button"
                     onClick={() => setShowNewRole(true)}
@@ -644,7 +666,16 @@ export function RoleAccessManager({
                   >
                     <Plus className="h-3.5 w-3.5" /> New role
                   </button>
-                )}
+                ) : isOnboardingLocked ? (
+                  <button
+                    type="button"
+                    disabled
+                    title="Locked until Zentio Admin approves your business account."
+                    className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-500"
+                  >
+                    <Lock className="h-3.5 w-3.5" /> Locked
+                  </button>
+                ) : null}
               </div>
 
               <div className="space-y-2">
@@ -892,7 +923,7 @@ export function RoleAccessManager({
             transition={{ duration: 0.25 }}
             className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
           >
-            {!canManageUsers ? (
+            {!canManageUsers && !isOnboardingLocked ? (
               <div className="flex flex-col items-center py-12 text-center">
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
                   <Lock className="h-5 w-5" />
@@ -903,6 +934,83 @@ export function RoleAccessManager({
               </div>
             ) : (
               <>
+                {/* Live Seat Quotas Summary Strip */}
+                {seatQuotas ? (
+                  <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-800">
+                          {seatQuotas.unlimited
+                            ? "Zentio Platform Owner — Unlimited Role Seats"
+                            : "Base Package (core_full) Per-Role Seat Quotas"}
+                        </span>
+                        {seatQuotas.unlimited ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-950 px-2.5 py-0.5 text-[10px] font-bold text-cyan-200">
+                            <InfinityIcon className="h-3 w-3" /> Unlimited
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+                            {seatQuotas.total_used} / {seatQuotas.total_max ?? 10} Total Seats Used
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-slate-500">
+                        Custom roles count toward their underlying Base RBAC tier.
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                      {(
+                        [
+                          { key: "Admin", label: "Admin" },
+                          { key: "Manager", label: "Manager" },
+                          { key: "Purchasing_Officer", label: "Purchasing Officer" },
+                          { key: "Storekeeper", label: "Storekeeper" },
+                          { key: "Cashier", label: "Cashier" },
+                        ] as const
+                      ).map((item) => {
+                        const q = seatQuotas.role_quotas?.[item.key];
+                        const used = q?.used ?? 0;
+                        const cap = q?.max ?? null;
+                        const full = Boolean(q && !q.unlimited && q.at_limit);
+                        const pct = cap ? Math.min(100, Math.round((used / cap) * 100)) : 20;
+                        return (
+                          <div
+                            key={item.key}
+                            className={`rounded-xl border px-3 py-2 ${
+                              full
+                                ? "border-amber-300 bg-amber-50/80"
+                                : "border-slate-200 bg-white"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="truncate text-[11px] font-semibold text-slate-600">
+                                {item.label}
+                              </span>
+                              {full ? (
+                                <span className="rounded bg-amber-200/80 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-900">
+                                  Full
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="mt-1 font-mono text-sm font-extrabold text-slate-900">
+                              {cap === null ? `${used} / ∞` : `${used} / ${cap}`}
+                            </div>
+                            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className={`h-full rounded-full ${
+                                  full ? "bg-amber-500" : "bg-indigo-600"
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="relative w-full max-w-sm">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -916,10 +1024,16 @@ export function RoleAccessManager({
                   </div>
                   <button
                     type="button"
+                    disabled={isOnboardingLocked}
+                    title={
+                      isOnboardingLocked
+                        ? "Locked until Zentio Admin approves your business account."
+                        : undefined
+                    }
                     onClick={openCreateUser}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-500 px-4 py-2.5 text-xs font-bold text-white shadow-[0_10px_20px_-10px_rgba(79,70,229,0.85)] transition hover:from-indigo-700 hover:to-violet-600"
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-500 px-4 py-2.5 text-xs font-bold text-white shadow-[0_10px_20px_-10px_rgba(79,70,229,0.85)] transition hover:from-indigo-700 hover:to-violet-600 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
                   >
-                    <UserPlus className="h-4 w-4" /> Create new user
+                    {isOnboardingLocked ? <Lock className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />} Create new user
                   </button>
                 </div>
 
@@ -966,31 +1080,44 @@ export function RoleAccessManager({
                             <td className="px-4 py-3">
                               <select
                                 value={effective}
+                                disabled={isOnboardingLocked}
                                 onChange={(e) => void handleQuickAssignRole(usr, e.target.value)}
                                 aria-label={`Assign role for ${usr.username}`}
-                                className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 outline-none transition hover:bg-indigo-50 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15"
+                                className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 outline-none transition hover:bg-indigo-50 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 disabled:cursor-not-allowed disabled:opacity-50"
                               >
-                                {roles.map((r) => (
-                                  <option key={r.id} value={r.name}>
-                                    {r.name}
-                                  </option>
-                                ))}
+                                {roles.map((r) => {
+                                  const q = seatQuotas?.role_quotas?.[r.base_role];
+                                  const sameBucket = r.base_role === usr.role;
+                                  const blockedByCap = Boolean(q && !q.unlimited && q.at_limit && !sameBucket);
+                                  const capSuffix = q
+                                    ? q.unlimited
+                                      ? ""
+                                      : ` (${q.used}/${q.max}${blockedByCap ? " — Full" : ""})`
+                                    : "";
+                                  return (
+                                    <option key={r.id} value={r.name} disabled={blockedByCap}>
+                                      {r.name}
+                                      {capSuffix}
+                                    </option>
+                                  );
+                                })}
                               </select>
                             </td>
                             <td className="px-4 py-3 text-right">
                               <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
+                                  disabled={isOnboardingLocked}
                                   onClick={() => openEditUser(usr)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   <Edit3 className="h-3 w-3" /> Edit
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={isSelf}
+                                  disabled={isSelf || isOnboardingLocked}
                                   onClick={() => void handleDeleteUser(usr)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-35"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-35"
                                 >
                                   <Trash2 className="h-3 w-3" /> Delete
                                 </button>
@@ -1013,6 +1140,7 @@ export function RoleAccessManager({
             )}
           </motion.div>
         )}
+
       </AnimatePresence>
 
       {/* ───────── MODAL: NEW ROLE ───────── */}
@@ -1123,11 +1251,21 @@ export function RoleAccessManager({
             <div>
               <Label>Assign role *</Label>
               <select value={uRole} onChange={(e) => setURole(e.target.value)} className={`${inputCls} font-semibold`}>
-                {roles.map((r) => (
-                  <option key={r.id} value={r.name}>
-                    {r.name} ({r.tasks_json.length} tasks)
-                  </option>
-                ))}
+                {roles.map((r) => {
+                  const q = seatQuotas?.role_quotas?.[r.base_role];
+                  const sameBucket = editingUser ? r.base_role === editingUser.role : false;
+                  const blockedByCap = Boolean(q && !q.unlimited && q.at_limit && !sameBucket);
+                  const quotaLabel = q
+                    ? q.unlimited
+                      ? "∞ seats"
+                      : `${q.used}/${q.max} ${r.base_role} seats${blockedByCap ? " — FULL" : ""}`
+                    : `${r.tasks_json.length} tasks`;
+                  return (
+                    <option key={r.id} value={r.name} disabled={blockedByCap}>
+                      {r.name} ({quotaLabel})
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </Modal>

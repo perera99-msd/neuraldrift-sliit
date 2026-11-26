@@ -19,6 +19,7 @@ interface ApprovalQueueProps {
   activeRole: Role;
   token: string | null;
   isOnline: boolean;
+  isOnboardingLocked?: boolean;
   approvals: ApprovalItem[];
   onApprovalsChange: (next: ApprovalItem[]) => void;
   onRefreshAll?: () => Promise<void> | void;
@@ -59,6 +60,7 @@ export function ApprovalQueue({
   activeRole,
   token,
   isOnline,
+  isOnboardingLocked = false,
   approvals,
   onApprovalsChange,
   onRefreshAll,
@@ -352,19 +354,29 @@ export function ApprovalQueue({
                           />
                           <button
                             type="button"
-                            disabled={!perm.allowed || busyId === item.approval_id}
+                            disabled={isOnboardingLocked || !perm.allowed || busyId === item.approval_id}
+                            title={
+                              isOnboardingLocked
+                                ? "Locked until Zentio Admin approves your business account."
+                                : undefined
+                            }
                             onClick={() => handleDecision(item, "APPROVED")}
                             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                            {isOnboardingLocked ? <Lock className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Approve
                           </button>
                           <button
                             type="button"
-                            disabled={!perm.allowed || busyId === item.approval_id}
+                            disabled={isOnboardingLocked || !perm.allowed || busyId === item.approval_id}
+                            title={
+                              isOnboardingLocked
+                                ? "Locked until Zentio Admin approves your business account."
+                                : undefined
+                            }
                             onClick={() => handleDecision(item, "REJECTED")}
                             className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                           >
-                            <XCircle className="h-3.5 w-3.5" /> Reject
+                            {isOnboardingLocked ? <Lock className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />} Reject
                           </button>
                         </div>
                       </div>

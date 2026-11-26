@@ -44,6 +44,7 @@ interface TopHeaderProps {
   onSwitchRole: (role: Role) => void;
   roleSwitching: boolean;
   isOnline: boolean;
+  isOnboardingLocked?: boolean;
   copilotOpen: boolean;
   onToggleCopilot: () => void;
   onOpenMobileNav: () => void;
@@ -127,13 +128,24 @@ const PAGES: Record<string, PageStyle> = {
   rbac: {
     icon: ShieldCheck,
     group: "Control",
-    sub: "Manage roles, tasks and users",
+    sub: "Manage roles, tasks and seat quotas",
     grad: "from-rose-600 to-pink-500",
     shadow: "shadow-rose-500/40",
     groupText: "text-rose-600",
     wash: "to-rose-50/80",
     line: "from-rose-600/20 via-pink-400/20 to-amber-400/20",
     sweep: "via-rose-600",
+  },
+  saas_tenants: {
+    icon: Building2,
+    group: "Platform",
+    sub: "Approve, suspend or inspect business workspaces",
+    grad: "from-cyan-600 to-indigo-600",
+    shadow: "shadow-cyan-500/40",
+    groupText: "text-cyan-700",
+    wash: "to-cyan-50/80",
+    line: "from-cyan-600/20 via-indigo-400/20 to-sky-400/20",
+    sweep: "via-cyan-600",
   },
 };
 
@@ -169,6 +181,7 @@ export function TopHeader({
   onSwitchRole,
   roleSwitching,
   isOnline,
+  isOnboardingLocked = false,
   copilotOpen,
   onToggleCopilot,
   onOpenMobileNav,
@@ -494,6 +507,14 @@ export function TopHeader({
         </div>
 
         {/* role */}
+        {isOnboardingLocked ? (
+          <span
+            title="Preview Mode: Actions are locked until Zentio Admin approves your business account."
+            className="hidden h-9 items-center gap-1.5 rounded-full bg-amber-50 px-3 text-xs font-bold text-amber-800 ring-1 ring-amber-300 md:inline-flex"
+          >
+            Preview Locked
+          </span>
+        ) : null}
         {canSwitchRole ? (
           <label
             title={`Role: ${roleLabel}`}

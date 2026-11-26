@@ -159,6 +159,26 @@ Custom role definitions for role-based action control (RBAC).
 - `created_at`: UTC timestamp when the role was created.
 - `updated_at`: UTC timestamp of the last modification.
 
+## Table: saas_tenants
+
+Multi-tenant SaaS business workspace registrations, subscription plans, branding logos, and onboarding approval states.
+
+- `id`: string primary key (`tenant_demo` or `tenant_<slug>_<6hex>`).
+- `slug`: unique URL-safe tenant slug (indexed).
+- `business_name`: registered legal or trading name of the business.
+- `owner_name`: full name of the registering business owner.
+- `contact_email`: owner/work contact email address (indexed).
+- `business_phone`: optional contact phone number.
+- `business_address`: optional registered address.
+- `industry`: optional business vertical or industry category.
+- `logo_url`: optional company logo URL (`/api/saas/logos/<filename>` or `/zentio-mark.svg`).
+- `plan_code`: subscribed SaaS tier (`core_full`, `growth_multi_branch`, `enterprise_ai_cluster`).
+- `status`: workspace lifecycle status (`ACTIVE`, `PENDING_APPROVAL`, `REJECTED`, `SUSPENDED`).
+- `decision_note`: optional review note recorded by a Zentio Platform Admin.
+- `approved_at`: UTC timestamp when approved.
+- `approved_by`: username of the Platform Admin who decided the registration.
+- `created_at`: UTC timestamp when the business registered.
+
 ## Relationship Summary
 
 - `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.

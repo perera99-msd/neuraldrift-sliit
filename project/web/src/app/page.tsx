@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { Lock, RefreshCw } from "lucide-react";
 import { ApprovalQueue } from "@/components/ApprovalQueue";
 import { AiCopilotDrawer, PendingPrompt } from "@/components/AiCopilotDrawer";
 import { BrandMark } from "@/components/BrandMark";
@@ -10,6 +11,9 @@ import { LiveTraceViewer } from "@/components/LiveTraceViewer";
 import { LoginPortal } from "@/components/LoginPortal";
 import { PosScreen } from "@/components/PosScreen";
 import { RoleAccessManager } from "@/components/RoleAccessManager";
+import { SaasLandingView } from "@/components/SaasLandingView";
+import { SaasOnboardingForm } from "@/components/SaasOnboardingForm";
+import { SaasTenantsConsole } from "@/components/SaasTenantsConsole";
 import { SidebarNav } from "@/components/SidebarNav";
 import { TopHeader } from "@/components/TopHeader";
 import {
@@ -20,6 +24,7 @@ import {
   LlmMeta,
   ROLE_DIRECTORY,
   Role,
+  SaasPlan,
   TabId,
   TraceEntry,
 } from "@/types/erp";
@@ -31,11 +36,14 @@ import {
   sanitizeItemForRole,
 } from "@/lib/demoData";
 import {
+  FALLBACK_SAAS_PLANS,
   fetchAgentTraces,
   fetchApprovals,
   fetchHealth,
+  fetchMeProfile,
   fetchMyPermissions,
   fetchPosItems,
+  fetchSaasRegistrations,
   loginWithCredentials,
   subscribeLlmMeta,
   validateToken,
@@ -49,6 +57,10 @@ export default function ZentioWorkspacePage() {
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [publicView, setPublicView] = useState<"landing" | "onboarding" | "login">("landing");
+  const [selectedPlan, setSelectedPlan] = useState<SaasPlan>(FALLBACK_SAAS_PLANS[0]);
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
   const [loginEmailBanner, setLoginEmailBanner] = useState<AuthSession["emailNotification"]>(null);
@@ -67,6 +79,7 @@ export default function ZentioWorkspacePage() {
   );
   const [approvals, setApprovals] = useState<ApprovalItem[]>(DEMO_APPROVALS);
   const [traces, setTraces] = useState<TraceEntry[]>(DEMO_TRACES);
+  const [pendingSaasCount, setPendingSaasCount] = useState(0);
 
   const loadHealth = useCallback(async () => {
     setHealthLoading(true);
@@ -87,7 +100,17 @@ export default function ZentioWorkspacePage() {
             if (!saved.online) {
               if (!cancelled) setSession(saved);
             } else if (saved.token && (await validateToken(saved.token))) {
-              if (!cancelled) setSession(saved);
+              const prof = await fetchMeProfile(saved.token);
+              const merged: AuthSession = prof.ok
+                ? {
+                    ...saved,
+                    onboarding_status: prof.onboarding_status || saved.onboarding_status || "APPROVED",
+                    tenant_status: prof.tenant_status || saved.tenant_status || "ACTIVE",
+                    business_name: prof.business_name ?? saved.business_name,
+                    logo_url: prof.logo_url ?? saved.logo_url,
+                  }
+                : saved;
+              if (!cancelled) setSession(merged);
             } else {
               window.sessionStorage.removeItem(SESSION_KEY);
             }
@@ -124,9 +147,28 @@ export default function ZentioWorkspacePage() {
 
   const sessionToken = session?.token ?? null;
   const sessionRole = session?.role ?? null;
+  const sessionTenant = session?.tenantId ?? null;
+  const sessionOnline = Boolean(session?.online);
+
+  const refreshPendingSaasCount = useCallback(async () => {
+    const defTenant =
+      health?.runtime?.default_tenant_id || health?.default_tenant_id || DEFAULT_TENANT_ID;
+    if (!sessionToken || !sessionOnline || sessionRole !== "Admin" || sessionTenant !== defTenant) {
+      setPendingSaasCount(0);
+      return;
+    }
+    const res = await fetchSaasRegistrations(sessionToken, "PENDING_APPROVAL");
+    if (res.ok) {
+      setPendingSaasCount(res.registrations.length);
+    }
+  }, [health, sessionToken, sessionOnline, sessionRole, sessionTenant]);
+
   useEffect(() => {
-    if (sessionRole) void refreshLiveState(sessionToken, sessionRole);
-  }, [sessionToken, sessionRole, refreshLiveState]);
+    if (sessionRole) {
+      void refreshLiveState(sessionToken, sessionRole);
+      void refreshPendingSaasCount();
+    }
+  }, [sessionToken, sessionRole, refreshLiveState, refreshPendingSaasCount]);
 
   const handleWorkflowCompleted = useCallback(async () => {
     if (session?.online && session.token) {
@@ -165,14 +207,51 @@ export default function ZentioWorkspacePage() {
   const handleSignOut = useCallback(() => {
     setSession(null);
     setLoginEmailBanner(null);
+    setStatusNotice(null);
     setCopilotOpen(false);
     setPendingPrompt(null);
     setLastLlm(null);
     setItems(DEMO_ITEMS_RAW.map((it) => sanitizeItemForRole(it, "Cashier")));
     setApprovals(DEMO_APPROVALS);
     setTraces(DEMO_TRACES);
+    setPublicView("landing");
     void loadHealth();
   }, [loadHealth]);
+
+  const handleRefreshOnboardingStatus = useCallback(async () => {
+    if (!session?.token) return;
+    setRefreshingStatus(true);
+    setStatusNotice(null);
+    const prof = await fetchMeProfile(session.token);
+    setRefreshingStatus(false);
+    if (!prof.ok) {
+      if (prof.status === 403 && prof.errorMessage) {
+        setStatusNotice(prof.errorMessage);
+        return;
+      }
+      setStatusNotice("Could not refresh account status right now.");
+      return;
+    }
+    const unlocked =
+      (prof.onboarding_status || "APPROVED") === "APPROVED" &&
+      (prof.tenant_status || "ACTIVE") === "ACTIVE";
+    setSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            onboarding_status: prof.onboarding_status || prev.onboarding_status,
+            tenant_status: prof.tenant_status || prev.tenant_status,
+            business_name: prof.business_name ?? prev.business_name,
+            logo_url: prof.logo_url ?? prev.logo_url,
+          }
+        : prev
+    );
+    setStatusNotice(
+      unlocked
+        ? "Your business workspace is now APPROVED and unlocked! All actions are active."
+        : `Current status: ${prof.tenant_status || prof.onboarding_status || "PENDING_APPROVAL"} — still awaiting Zentio Admin approval.`
+    );
+  }, [session?.token]);
 
   const handleSwitchRole = useCallback(
     async (role: Role) => {
@@ -181,12 +260,20 @@ export default function ZentioWorkspacePage() {
       if (!meta) return;
       if (!session.online) {
         setSession({ ...session, role, username: meta.username });
+        if (role !== "Admin" && (activeTab === "rbac" || activeTab === "saas_tenants")) {
+          setActiveTab("dashboard");
+        }
         return;
       }
       setRoleSwitching(true);
       const res = await loginWithCredentials(meta.username, DEMO_PASSWORD);
       setRoleSwitching(false);
-      if (res.ok && res.session) setSession(res.session);
+      if (res.ok && res.session) {
+        setSession(res.session);
+        if (res.session.role !== "Admin" && (activeTab === "rbac" || activeTab === "saas_tenants")) {
+          setActiveTab("dashboard");
+        }
+      }
     },
     [session]
   );
@@ -249,16 +336,50 @@ export default function ZentioWorkspacePage() {
   }
 
   if (!session) {
+    if (publicView === "onboarding") {
+      return (
+        <SaasOnboardingForm
+          selectedPlan={selectedPlan}
+          onBackToPlans={() => setPublicView("landing")}
+          onOpenSignIn={() => setPublicView("login")}
+          onRegistered={(newSession) => {
+            setSession(newSession);
+            setStatusNotice(null);
+            setActiveTab("dashboard");
+          }}
+        />
+      );
+    }
+    if (publicView === "login") {
+      return (
+        <LoginPortal
+          health={health}
+          healthLoading={healthLoading}
+          onRetryHealth={() => void loadHealth()}
+          onSignIn={handleSignIn}
+          onOfflineDemo={handleOfflineDemo}
+          onBackToStorefront={() => setPublicView("landing")}
+        />
+      );
+    }
     return (
-      <LoginPortal
+      <SaasLandingView
         health={health}
-        healthLoading={healthLoading}
-        onRetryHealth={() => void loadHealth()}
-        onSignIn={handleSignIn}
-        onOfflineDemo={handleOfflineDemo}
+        onSelectPlan={(plan) => {
+          setSelectedPlan(plan);
+          setPublicView("onboarding");
+        }}
+        onOpenSignIn={() => setPublicView("login")}
       />
     );
   }
+
+  const isOnboardingLocked =
+    (Boolean(session.onboarding_status) && session.onboarding_status !== "APPROVED") ||
+    (Boolean(session.tenant_status) && session.tenant_status !== "ACTIVE");
+  const defaultTenantId =
+    health?.runtime?.default_tenant_id || health?.default_tenant_id || DEFAULT_TENANT_ID;
+  const isPlatformAdmin = session.role === "Admin" && session.tenantId === defaultTenantId;
 
   const pendingApprovalCount = approvals.filter((a) => a.status === "PENDING").length;
   const demoMode = Boolean(health?.runtime?.demo_mode);
@@ -280,7 +401,10 @@ export default function ZentioWorkspacePage() {
         mobileOpen={mobileNav}
         onMobileClose={() => setMobileNav(false)}
         pendingApprovalCount={pendingApprovalCount}
+        pendingSaasCount={pendingSaasCount}
+        isPlatformAdmin={isPlatformAdmin}
         session={session}
+        isOnboardingLocked={isOnboardingLocked}
         onSignOut={handleSignOut}
       />
 
@@ -291,16 +415,79 @@ export default function ZentioWorkspacePage() {
           health={health}
           lastLlm={lastLlm}
           activeRole={session.role}
-          canSwitchRole={demoMode || !session.online}
+          canSwitchRole={(demoMode || !session.online) && session.tenantId === defaultTenantId}
           onSwitchRole={(r) => void handleSwitchRole(r)}
           roleSwitching={roleSwitching}
           isOnline={session.online}
+          isOnboardingLocked={isOnboardingLocked}
           copilotOpen={copilotOpen}
           onToggleCopilot={() => setCopilotOpen((v) => !v)}
           onOpenMobileNav={() => setMobileNav(true)}
         />
 
         <main className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6">
+          {isOnboardingLocked ? (
+            <div
+              role="status"
+              className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-amber-50 via-orange-50/70 to-amber-50 px-5 py-4 text-amber-950 shadow-sm"
+            >
+              <div className="flex items-start gap-3.5">
+                {session.logo_url && session.logo_url !== "/zentio-mark.svg" ? (
+                  <img
+                    src={session.logo_url}
+                    alt=""
+                    className="h-11 w-11 shrink-0 rounded-xl border border-amber-200 bg-white object-contain p-1"
+                  />
+                ) : (
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 ring-1 ring-amber-300">
+                    <Lock className="h-5 w-5" />
+                  </span>
+                )}
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-slate-900">
+                      {session.business_name || session.tenantId}
+                    </span>
+                    <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-900 ring-1 ring-amber-400">
+                      {session.tenant_status === "REJECTED"
+                        ? "REGISTRATION REJECTED"
+                        : "PENDING ADMIN APPROVAL"}
+                    </span>
+                  </div>
+                  <p className="max-w-3xl text-xs leading-relaxed text-amber-900/90">
+                    You can inspect every Zentio ERP screen, dashboard, catalog, and trace in{" "}
+                    <strong>View-Only Preview Mode</strong>. Interactive write, checkout, GRN, RBAC, and AI Copilot
+                    execution buttons remain locked until a Zentio Platform Admin approves your workspace.
+                  </p>
+                  {statusNotice ? (
+                    <p className="text-xs font-semibold text-indigo-800">{statusNotice}</p>
+                  ) : null}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={refreshingStatus}
+                onClick={() => void handleRefreshOnboardingStatus()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-900 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-950 disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshingStatus ? "animate-spin" : ""}`} />
+                Refresh Status
+              </button>
+            </div>
+          ) : statusNotice ? (
+            <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900">
+              <span>{statusNotice}</span>
+              <button
+                type="button"
+                onClick={() => setStatusNotice(null)}
+                className="underline opacity-75 hover:opacity-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          ) : null}
+
           {loginEmailBanner && (
             <div
               className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-sm ${
@@ -328,6 +515,7 @@ export default function ZentioWorkspacePage() {
               approvals={approvals}
               health={health}
               lastLlm={lastLlm}
+              isOnboardingLocked={isOnboardingLocked}
               onOpenTab={setActiveTab}
               onAskCopilot={handleAskCopilot}
             />
@@ -336,11 +524,10 @@ export default function ZentioWorkspacePage() {
           {activeTab === "pos" && (
             <PosScreen
               activeUsername={session.username}
-
               activeRole={session.role}
-
               token={session.token}
               isOnline={session.online}
+              isOnboardingLocked={isOnboardingLocked}
               items={items}
               onItemsUpdated={setItems}
               onLowStockTriggered={handleLowStockTriggered}
@@ -354,6 +541,7 @@ export default function ZentioWorkspacePage() {
               role={session.role}
               token={session.token}
               isOnline={session.online}
+              isOnboardingLocked={isOnboardingLocked}
               items={items}
               onWorkflowCompleted={handleWorkflowCompleted}
               onAskCopilot={handleAskCopilot}
@@ -363,9 +551,9 @@ export default function ZentioWorkspacePage() {
           {activeTab === "approvals" && (
             <ApprovalQueue
               activeRole={session.role}
-
               token={session.token}
               isOnline={session.online}
+              isOnboardingLocked={isOnboardingLocked}
               approvals={approvals}
               onApprovalsChange={setApprovals}
               onRefreshAll={handleWorkflowCompleted}
@@ -385,6 +573,7 @@ export default function ZentioWorkspacePage() {
             <RoleAccessManager
               token={session.token}
               isOnline={session.online}
+              isOnboardingLocked={isOnboardingLocked}
               currentUsername={session.username}
               currentRole={session.assignedRole || session.role}
               permissions={session.permissions || []}
@@ -406,6 +595,17 @@ export default function ZentioWorkspacePage() {
               }}
             />
           )}
+
+          {activeTab === "saas_tenants" && (
+            <SaasTenantsConsole
+              token={session.token}
+              isOnline={session.online}
+              isPlatformAdmin={isPlatformAdmin}
+              isOnboardingLocked={isOnboardingLocked}
+              defaultTenantId={defaultTenantId}
+              onTenantsChanged={refreshPendingSaasCount}
+            />
+          )}
         </main>
       </div>
 
@@ -419,6 +619,7 @@ export default function ZentioWorkspacePage() {
         token={session.token}
         role={session.role}
         tenantId={session.tenantId}
+        isOnboardingLocked={isOnboardingLocked}
         onWorkflowCompleted={handleWorkflowCompleted}
         onOpenApprovals={() => setActiveTab("approvals")}
         pendingPrompt={pendingPrompt}

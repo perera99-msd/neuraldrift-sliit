@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import can_view_cost, get_current_user, require_roles
+from ..auth import can_view_cost, get_current_user, require_approved_onboarding, require_roles
 from ..database import get_db
 from ..rbac import require_task, user_has_task
 from ..models import Employee, EmployeeRole, Item, MovementType, StockMovement
@@ -97,6 +97,7 @@ async def list_stock_movements(
 )
 async def create_stock_adjustment(
     payload: StockAdjustmentCreate,
+    _onboarding: Employee = Depends(require_approved_onboarding),
     current_user: Employee = Depends(require_task("inventory:adjust_stock")),
     db: AsyncSession = Depends(get_db),
 ) -> StockMovement:
