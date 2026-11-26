@@ -197,3 +197,81 @@ async def test_sign_in_sends_real_smtp_to_db_user_email(tmp_path: Path) -> None:
                 os.environ[k] = v
         get_settings.cache_clear()
         await dispose_engine(engine)
+
+
+@pytest.mark.asyncio
+async def test_auth_tenants_hides_customer_tenants_and_login_auto_resolves_workspace(
+    tmp_path: Path,
+) -> None:
+    app, engine, _sf = await _make_env(tmp_path / "auth_tenant_security.db")
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            # Register a private customer SaaS workspace
+            reg_resp = await client.post(
+                "/api/saas/register",
+                data={
+                    "owner_name": "Nimali Fernando",
+                    "email": "nimali@acmesecret.lk",
+                    "password": "StrongPassword123!",
+                    "business_name": "Acme Secret Retail",
+                    "plan_code": "core_full",
+                },
+            )
+            assert reg_resp.status_code == 201, reg_resp.text
+            reg_body = reg_resp.json()
+            customer_tenant_id = reg_body["tenant_id"]
+            assert customer_tenant_id != "tenant_demo"
+
+            # Unauthenticated /api/auth/tenants must NEVER leak registered customer tenants
+            tenants_resp = await client.get("/api/auth/tenants")
+            assert tenants_resp.status_code == 200
+            public_tenants = tenants_resp.json()["tenants"]
+            assert "tenant_demo" in public_tenants
+            assert customer_tenant_id not in public_tenants
+
+            # Owner signs in using ONLY email + password (no tenant_id needed)
+            login_resp = await client.post(
+                "/api/auth/login",
+                json={
+                    "username": "nimali@acmesecret.lk",
+                    "password": "StrongPassword123!",
+                },
+            )
+            assert login_resp.status_code == 200, login_resp.text
+            assert login_resp.json()["tenant_id"] == customer_tenant_id
+
+            # Explicit wrong tenant_id is rejected cleanly with 401
+            wrong_tenant_resp = await client.post(
+                "/api/auth/login",
+                json={
+                    "username": "nimali@acmesecret.lk",
+                    "password": "StrongPassword123!",
+                    "tenant_id": "tenant_demo",
+                },
+            )
+            assert wrong_tenant_resp.status_code == 401
+
+            # Duplicate email rejected when Admin creates a staff account
+            admin_login = await client.post(
+                "/api/auth/login",
+                json={"username": "admin1", "password": "password123", "tenant_id": "tenant_demo"},
+            )
+            assert admin_login.status_code == 200
+            admin_token = admin_login.json()["access_token"]
+            dup_email_resp = await client.post(
+                "/api/rbac/users",
+                headers={"Authorization": f"Bearer {admin_token}"},
+                json={
+                    "username": "duplicate_email_staff",
+                    "password": "password123",
+                    "assigned_role": "Cashier",
+                    "email": "NIMALI@acmesecret.lk",
+                },
+            )
+            assert dup_email_resp.status_code == 409
+            assert dup_email_resp.json()["detail"]["error_code"] == "EMAIL_EXISTS"
+    finally:
+        await dispose_engine(engine)

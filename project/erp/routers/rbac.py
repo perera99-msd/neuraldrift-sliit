@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user, hash_password, require_approved_onboarding
@@ -365,6 +365,22 @@ async def create_user(
             detail={"error_code": "USERNAME_EXISTS", "message": f"Username '{clean_username}' already exists."},
         )
 
+    clean_email = (payload.email or "").strip()
+    if clean_email:
+        dup_email = (
+            await db.execute(
+                select(Employee.id).where(func.lower(Employee.email) == clean_email.lower())
+            )
+        ).scalar_one_or_none()
+        if dup_email is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error_code": "EMAIL_EXISTS",
+                    "message": "Email address is already registered to another account.",
+                },
+            )
+
     target_role_name = (payload.assigned_role or payload.role.value).strip()
     base_role, resolved_name = await _resolve_role_assignment(
         db, current_user.tenant_id, target_role_name
@@ -378,7 +394,7 @@ async def create_user(
         assigned_role=resolved_name,
         onboarding_status="APPROVED",
         password_hash=hash_password(payload.password),
-        email=(payload.email or "").strip(),
+        email=clean_email,
         masked_contact=(payload.masked_contact or "").strip(),
     )
     db.add(emp)
@@ -430,7 +446,25 @@ async def update_user(
         emp.role = base_role
         emp.assigned_role = resolved_name
     if payload.email is not None:
-        emp.email = payload.email.strip()
+        clean_email = payload.email.strip()
+        if clean_email:
+            dup_email = (
+                await db.execute(
+                    select(Employee.id).where(
+                        func.lower(Employee.email) == clean_email.lower(),
+                        Employee.id != emp.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if dup_email is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "error_code": "EMAIL_EXISTS",
+                        "message": "Email address is already registered to another account.",
+                    },
+                )
+        emp.email = clean_email
     if payload.masked_contact is not None:
         emp.masked_contact = payload.masked_contact.strip()
     if payload.password:
