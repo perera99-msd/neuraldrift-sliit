@@ -5,7 +5,7 @@ export type Role =
   | "Manager"
   | "Admin";
 
-export type TabId = "dashboard" | "pos" | "inventory" | "approvals" | "traces";
+export type TabId = "dashboard" | "pos" | "inventory" | "approvals" | "traces" | "rbac";
 
 export interface LlmFailoverAttempt {
   slot?: string;
@@ -83,10 +83,42 @@ export interface AuthSession {
   token: string | null;
   username: string;
   role: Role;
+  assignedRole?: string;
+  permissions?: string[];
   tenantId: string;
   online: boolean;
   email?: string;
   emailNotification?: LoginEmailDispatchStatus | null;
+}
+
+export interface TaskCatalogItem {
+  key: string;
+  label: string;
+  group: string;
+  description: string;
+}
+
+export interface RoleDefinitionRecord {
+  id: number;
+  tenant_id: string;
+  name: string;
+  description: string;
+  base_role: Role;
+  is_system: boolean;
+  tasks_json: string[];
+  user_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmployeeAccount {
+  id: number;
+  tenant_id: string;
+  username: string;
+  role: Role;
+  assigned_role: string;
+  email: string;
+  masked_contact: string;
 }
 
 export interface PurchaseOrderLine {

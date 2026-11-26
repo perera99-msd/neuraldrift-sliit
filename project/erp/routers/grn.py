@@ -17,6 +17,7 @@ except ImportError:  # pragma: no cover
 
 from ..auth import require_roles
 from ..database import get_db
+from ..rbac import require_task
 from ..models import (
     Employee,
     EmployeeRole,
@@ -95,9 +96,7 @@ async def get_grn(
 @router.post("/", response_model=GRNResponse, status_code=status.HTTP_201_CREATED)
 async def create_grn(
     payload: GRNCreate,
-    current_user: Employee = Depends(
-        require_roles(EmployeeRole.STOREKEEPER, EmployeeRole.MANAGER, EmployeeRole.ADMIN)
-    ),
+    current_user: Employee = Depends(require_task("inventory:grn_receive")),
     db: AsyncSession = Depends(get_db),
 ) -> GoodsReceivedNote:
     """Record a GRN against an approved PO while enforcing the 5% over-receipt tolerance."""

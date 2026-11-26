@@ -26,6 +26,7 @@ import {
   Database,
   LayoutDashboard,
   Menu,
+  ShieldCheck,
   ShoppingCart,
   Sparkles,
   Wifi,
@@ -122,6 +123,17 @@ const PAGES: Record<string, PageStyle> = {
     wash: "to-fuchsia-50/80",
     line: "from-violet-600/20 via-fuchsia-400/20 to-pink-400/20",
     sweep: "via-fuchsia-500",
+  },
+  rbac: {
+    icon: ShieldCheck,
+    group: "Control",
+    sub: "Manage roles, tasks and users",
+    grad: "from-rose-600 to-pink-500",
+    shadow: "shadow-rose-500/40",
+    groupText: "text-rose-600",
+    wash: "to-rose-50/80",
+    line: "from-rose-600/20 via-pink-400/20 to-amber-400/20",
+    sweep: "via-rose-600",
   },
 };
 

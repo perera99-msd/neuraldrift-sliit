@@ -9,6 +9,7 @@ import { InventoryGrn } from "@/components/InventoryGrn";
 import { LiveTraceViewer } from "@/components/LiveTraceViewer";
 import { LoginPortal } from "@/components/LoginPortal";
 import { PosScreen } from "@/components/PosScreen";
+import { RoleAccessManager } from "@/components/RoleAccessManager";
 import { SidebarNav } from "@/components/SidebarNav";
 import { TopHeader } from "@/components/TopHeader";
 import {
@@ -33,6 +34,7 @@ import {
   fetchAgentTraces,
   fetchApprovals,
   fetchHealth,
+  fetchMyPermissions,
   fetchPosItems,
   loginWithCredentials,
   subscribeLlmMeta,
@@ -376,6 +378,32 @@ export default function ZentioWorkspacePage() {
               isOnline={session.online}
               traces={traces}
               onTracesLoaded={setTraces}
+            />
+          )}
+
+          {activeTab === "rbac" && (
+            <RoleAccessManager
+              token={session.token}
+              isOnline={session.online}
+              currentUsername={session.username}
+              currentRole={session.assignedRole || session.role}
+              permissions={session.permissions || []}
+              onPermissionsChanged={async () => {
+                if (session.token) {
+                  const p = await fetchMyPermissions(session.token);
+                  if (p.ok) {
+                    setSession((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            assignedRole: p.assignedRole || prev.assignedRole,
+                            permissions: p.permissions || prev.permissions,
+                          }
+                        : prev
+                    );
+                  }
+                }
+              }}
             />
           )}
         </main>

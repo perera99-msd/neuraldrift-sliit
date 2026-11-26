@@ -21,6 +21,7 @@ import {
   ChevronRight,
   LayoutDashboard,
   LogOut,
+  ShieldCheck,
   ShoppingCart,
   Sparkles,
   X,
@@ -34,22 +35,24 @@ type NavItem = {
   icon: React.ComponentType<{ className?: string }>;
   tile: string; // inactive icon tile colours
   grad: string; // active highlight gradient
+  requiredTasks: string[];
 };
 
 const GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "Operations",
     items: [
-      { id: "dashboard", label: "Overview", icon: LayoutDashboard, tile: "bg-indigo-500/15 text-indigo-300", grad: "from-indigo-600 to-violet-500" },
-      { id: "pos", label: "POS Checkout", icon: ShoppingCart, tile: "bg-emerald-500/15 text-emerald-300", grad: "from-emerald-600 to-teal-500" },
-      { id: "inventory", label: "Stock & GRN", icon: Boxes, tile: "bg-sky-500/15 text-sky-300", grad: "from-sky-600 to-blue-500" },
+      { id: "dashboard", label: "Overview", icon: LayoutDashboard, tile: "bg-indigo-500/15 text-indigo-300", grad: "from-indigo-600 to-violet-500", requiredTasks: ["dashboard:view"] },
+      { id: "pos", label: "POS Checkout", icon: ShoppingCart, tile: "bg-emerald-500/15 text-emerald-300", grad: "from-emerald-600 to-teal-500", requiredTasks: ["pos:checkout", "pos:void_sale", "pos:view_sales", "pos:agent"] },
+      { id: "inventory", label: "Stock & GRN", icon: Boxes, tile: "bg-sky-500/15 text-sky-300", grad: "from-sky-600 to-blue-500", requiredTasks: ["inventory:view", "inventory:grn_receive", "inventory:adjust_stock"] },
     ],
   },
   {
     title: "Control",
     items: [
-      { id: "approvals", label: "Approvals & POs", icon: CheckSquare, tile: "bg-amber-500/15 text-amber-300", grad: "from-amber-500 to-orange-500" },
-      { id: "traces", label: "Agent Traces", icon: Activity, tile: "bg-fuchsia-500/15 text-fuchsia-300", grad: "from-violet-600 to-fuchsia-500" },
+      { id: "approvals", label: "Approvals & POs", icon: CheckSquare, tile: "bg-amber-500/15 text-amber-300", grad: "from-amber-500 to-orange-500", requiredTasks: ["po:view", "po:create", "po:approve"] },
+      { id: "traces", label: "Agent Traces", icon: Activity, tile: "bg-fuchsia-500/15 text-fuchsia-300", grad: "from-violet-600 to-fuchsia-500", requiredTasks: ["traces:view"] },
+      { id: "rbac", label: "Role & Access", icon: ShieldCheck, tile: "bg-rose-500/15 text-rose-300", grad: "from-rose-600 to-pink-500", requiredTasks: ["rbac:manage_roles", "rbac:manage_users"] },
     ],
   },
 ];
@@ -114,12 +117,23 @@ function NavBody({
   idPrefix: string;
 }) {
   const reduce = useReducedMotion();
-  const roleLabel = ROLE_DIRECTORY.find((r) => r.role === session.role)?.label || session.role;
+  const roleLabel =
+    session.assignedRole ||
+    ROLE_DIRECTORY.find((r) => r.role === session.role)?.label ||
+    session.role;
+  const userPerms = session.permissions && session.permissions.length > 0 ? session.permissions : null;
+  const visibleGroups = GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((it) => {
+      if (userPerms) return it.requiredTasks.some((t) => userPerms.includes(t));
+      return it.id !== "rbac" || session.role === "Admin";
+    }),
+  })).filter((g) => g.items.length > 0);
   let order = 0;
   return (
     <>
       <nav aria-label="Primary" className="rail-scroll relative flex-1 overflow-y-auto px-2.5 py-4">
-        {GROUPS.map((group, gi) => (
+        {visibleGroups.map((group, gi) => (
           <div key={group.title} className={gi > 0 ? "mt-5" : ""}>
             {!compact ? (
               <div className="mb-1.5 flex items-center gap-2 px-3 text-[11px] font-medium text-slate-500">
