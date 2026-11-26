@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-import logging
 from pathlib import Path
-from typing import Any, AsyncIterator, Optional
+from typing import AsyncIterator, Optional
 
-from fastapi import FastAPI, HTTPException, Query, Response, status
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -15,18 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 try:
     from project.config import get_settings
 except ImportError:  # pragma: no cover
-    from config import get_settings  # type: ignore[no-redef]
+    from config import get_settings
 
 from .auth import router as auth_router
-from .database import (
-    _active_db_runtime,
-    build_health_payload,
-    connect_db_with_failover,
-    dispose_engine,
-    format_startup_banner,
-    get_active_engine,
-    verify_db_connection,
-)
+from .database import dispose_engine, init_db
 from .routers.agent_api import router as agent_api_router
 from .routers.approvals import router as approvals_router
 from .routers.grn import router as grn_router
@@ -34,7 +25,6 @@ from .routers.po import router as po_router
 from .routers.pos import router as pos_router
 from .routers.stock import router as stock_router
 
-logger = logging.getLogger("zentio.app")
 _WEB_OUT_DIR = Path(__file__).resolve().parent.parent / "web" / "out"
 
 
@@ -44,85 +34,33 @@ def create_app(target_engine: Optional[AsyncEngine] = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        active_settings = get_settings()
-        db_status = await connect_db_with_failover(
-            target_engine=target_engine,
-            settings=active_settings,
-            init_schema=True,
-            seed_local_on_failover=True,
-            raise_on_db_fail=False,
-        )
-        banner = format_startup_banner(
-            build_health_payload(db_status, settings=active_settings)
-        )
-        logger.info("\n%s", banner)
-        print(banner, flush=True)
+        await init_db(target_engine)
         yield
         if target_engine is not None:
             await dispose_engine(target_engine)
 
     application = FastAPI(
         title="Zentio ERP API",
-        version="1.0.0",
+        version="0.5.0",
         description="Multi-Agent AI ERP Core Engine for Team Neural Drift",
         lifespan=lifespan,
     )
 
-    cors_origins = settings.get_cors_origins_list()
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=cors_origins,
-        allow_credentials=(cors_origins != ["*"]),
+        allow_origins=["*"],
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
     @application.get("/api/health", tags=["health"])
-    async def health_check(
-        response: Response,
-        strict: bool = Query(default=False, description="Return HTTP 503 if status is db_fail"),
-    ) -> dict[str, Any]:
-        active_settings = get_settings()
-        if target_engine is not None:
-            db_status = await verify_db_connection(target_engine, settings=active_settings)
-        else:
-            cached = _active_db_runtime.get("status_payload")
-            if (
-                isinstance(cached, dict)
-                and cached.get("connected")
-                and _active_db_runtime.get("configured_primary_url")
-                == active_settings.get_primary_db_url()
-            ):
-                live_probe = await verify_db_connection(
-                    get_active_engine(), settings=active_settings
-                )
-                if live_probe["connected"]:
-                    db_status = {
-                        **live_probe,
-                        "state": cached.get("state", "CONNECTED"),
-                        "active_tier": cached.get("active_tier", live_probe["provider"]),
-                        "failover_used": cached.get("failover_used", False),
-                        "failover_attempts": cached.get("failover_attempts", []),
-                    }
-                else:
-                    db_status = await connect_db_with_failover(
-                        settings=active_settings,
-                        init_schema=True,
-                        seed_local_on_failover=True,
-                        raise_on_db_fail=False,
-                    )
-            else:
-                db_status = await connect_db_with_failover(
-                    settings=active_settings,
-                    init_schema=True,
-                    seed_local_on_failover=True,
-                    raise_on_db_fail=False,
-                )
-
-        payload = build_health_payload(db_status, settings=active_settings)
-        if strict and payload["status"] == "db_fail":
-            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return payload
+    async def health_check() -> dict[str, str]:
+        return {
+            "status": "ok",
+            "service": "zentio-erp",
+            "default_tenant_id": settings.DEFAULT_TENANT_ID,
+        }
 
     application.include_router(auth_router)
     application.include_router(pos_router)
