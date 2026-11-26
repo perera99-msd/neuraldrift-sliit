@@ -9,7 +9,7 @@ import random
 from typing import Any
 
 from faker import Faker
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
@@ -129,6 +129,7 @@ async def seed_database(
             "id": 1,
             "tenant_id": active_tenant,
             "username": "cashier1",
+            "email": "cashier1@zentio-erp.io",
             "role": EmployeeRole.CASHIER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1001",
@@ -137,6 +138,7 @@ async def seed_database(
             "id": 2,
             "tenant_id": active_tenant,
             "username": "storekeeper1",
+            "email": "storekeeper1@zentio-erp.io",
             "role": EmployeeRole.STOREKEEPER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1002",
@@ -145,6 +147,7 @@ async def seed_database(
             "id": 3,
             "tenant_id": active_tenant,
             "username": "purchasing1",
+            "email": "purchasing1@zentio-erp.io",
             "role": EmployeeRole.PURCHASING_OFFICER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1003",
@@ -153,6 +156,7 @@ async def seed_database(
             "id": 4,
             "tenant_id": active_tenant,
             "username": "manager1",
+            "email": "manager1@zentio-erp.io",
             "role": EmployeeRole.MANAGER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1004",
@@ -161,6 +165,7 @@ async def seed_database(
             "id": 5,
             "tenant_id": active_tenant,
             "username": "admin1",
+            "email": "colombomc09@gmail.com",
             "role": EmployeeRole.ADMIN,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1005",
@@ -771,6 +776,30 @@ async def seed_database(
     await _insert_in_chunks(session, Sale, sale_rows)
     await _insert_in_chunks(session, SaleLine, sale_line_rows)
     await _insert_in_chunks(session, StockMovement, movement_rows)
+
+    # Synchronize PostgreSQL SERIAL sequences after explicit primary-key seeding
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        for tbl in (
+            "employees",
+            "suppliers",
+            "items",
+            "purchase_orders",
+            "po_lines",
+            "goods_received_notes",
+            "grn_lines",
+            "sales",
+            "sale_lines",
+            "stock_movements",
+        ):
+            await session.execute(
+                text(
+                    f"SELECT setval(pg_get_serial_sequence('{tbl}', 'id'), "
+                    f"COALESCE((SELECT MAX(id) FROM {tbl}), 1), "
+                    f"(SELECT MAX(id) FROM {tbl}) IS NOT NULL)"
+                )
+            )
+
     await session.commit()
 
     counts = {

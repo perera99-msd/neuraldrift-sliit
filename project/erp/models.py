@@ -94,6 +94,7 @@ class Employee(Base):
     username: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
     role: Mapped[EmployeeRole] = mapped_column(_enum_type(EmployeeRole), nullable=False, index=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(200), nullable=False, default="", index=True)
     masked_contact: Mapped[str] = mapped_column(String(120), nullable=False, default="")
 
     received_grns: Mapped[list["GoodsReceivedNote"]] = relationship(
@@ -267,7 +268,7 @@ class StockMovement(Base):
 
 
 class Sale(Base):
-    """Point-of-sale transaction headers."""
+    """Point-of-sale transaction headers with full payment method tracking."""
 
     __tablename__ = "sales"
 
@@ -279,6 +280,13 @@ class Sale(Base):
     discount_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     total_amount: Mapped[float] = mapped_column(Float, nullable=False)
     is_voided: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Payment method fields — card_last4 stores ONLY last 4 digits; never full card number
+    payment_method: Mapped[str] = mapped_column(String(16), nullable=False, default="CASH")
+    tender_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    change_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    card_last4: Mapped[str] = mapped_column(String(4), nullable=False, default="")
+    bank_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    transaction_ref: Mapped[str] = mapped_column(String(64), nullable=False, default="")
 
     cashier: Mapped["Employee"] = relationship(
         back_populates="sales",

@@ -12,8 +12,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
+    from project.config import get_settings
     from project.erp.models import EmployeeRole
 except ImportError:  # pragma: no cover
+    from config import get_settings  # type: ignore[no-redef]
     from erp.models import EmployeeRole
 
 
@@ -217,11 +219,38 @@ def _inject_tenant_filters(stmt: exp.Expression, tenant_id: str, cte_names: set[
                         select_node.where(pred, copy=False)
 
 
+def _resolve_sqlglot_dialect(dialect: str | None = None) -> str:
+    """Resolve `'postgres'` or `'sqlite'` from explicit override or active DB runtime."""
+    if dialect:
+        d = dialect.strip().lower()
+        return "postgres" if d.startswith("postgres") else "sqlite"
+    try:
+        from project.erp.database import get_active_dialect
+
+        return get_active_dialect()
+    except Exception:
+        url = (get_settings().get_primary_db_url() or "").strip().lower()
+        return "postgres" if url.startswith("postgres") else "sqlite"
+
+
+def _normalize_postgres_boolean_literals(stmt: exp.Expression) -> None:
+    """Rewrite `is_voided = 0/1` into `is_voided = FALSE/TRUE` for PostgreSQL compatibility."""
+    for eq in stmt.find_all(exp.EQ):
+        left, right = eq.this, eq.expression
+        if isinstance(left, exp.Column) and left.name.lower() == "is_voided":
+            if isinstance(right, exp.Literal) and right.is_int:
+                eq.set("expression", exp.Boolean(this=(int(right.this) != 0)))
+        elif isinstance(right, exp.Column) and right.name.lower() == "is_voided":
+            if isinstance(left, exp.Literal) and left.is_int:
+                eq.set("this", exp.Boolean(this=(int(left.this) != 0)))
+
+
 def validate_and_rewrite_sql(
     sql: str,
     role: str | EmployeeRole,
     tenant_id: str,
     max_rows: int = 100,
+    dialect: str | None = None,
 ) -> dict[str, Any]:
     """Validate SQL AST against RBAC + read-only rules, inject tenant filter, and clamp LIMIT."""
     if not sql or not sql.strip():
@@ -231,15 +260,20 @@ def validate_and_rewrite_sql(
     if max_rows < 1:
         raise SQLGuardError("max_rows must be >= 1.")
 
+    target_dialect = _resolve_sqlglot_dialect(dialect)
     role_str = _normalize_role(role)
     allowed_tables = ROLE_ALLOWED_TABLES[role_str]
     restricted_cols = ROLE_RESTRICTED_COLUMNS[role_str]
     restricted_tables = {tbl for tbl, _col in restricted_cols}
 
     try:
-        parsed = [node for node in sqlglot.parse(sql, read="sqlite") if node is not None]
-    except SqlglotError as exc:
-        raise SQLSyntaxError(f"Failed to parse SQL: {exc}") from exc
+        parsed = [node for node in sqlglot.parse(sql, read=target_dialect) if node is not None]
+    except SqlglotError:
+        try:
+            fallback_read = "sqlite" if target_dialect == "postgres" else "postgres"
+            parsed = [node for node in sqlglot.parse(sql, read=fallback_read) if node is not None]
+        except SqlglotError as exc:
+            raise SQLSyntaxError(f"Failed to parse SQL: {exc}") from exc
 
     if len(parsed) != 1:
         raise SQLGuardError("Only a single SQL SELECT statement is allowed.")
@@ -331,9 +365,13 @@ def validate_and_rewrite_sql(
         if existing_limit is None or existing_limit <= 0 or existing_limit > max_rows:
             stmt.limit(max_rows, copy=False)
 
-    sanitized_sql = stmt.sql(dialect="sqlite")
+    if target_dialect == "postgres":
+        _normalize_postgres_boolean_literals(stmt)
+
+    sanitized_sql = stmt.sql(dialect=target_dialect)
     return {
         "sanitized_sql": sanitized_sql,
+        "dialect": target_dialect,
         "evidence_tables": sorted(referenced_tables),
         "role": role_str,
         "tenant_id": tenant_id,
@@ -347,13 +385,24 @@ async def execute_guarded_sql(
     role: str | EmployeeRole,
     tenant_id: str,
     max_rows: int = 100,
+    dialect: str | None = None,
 ) -> dict[str, Any]:
     """Validate, rewrite, and execute a read-only SQL query against `session`."""
+    session_dialect = dialect
+    if session_dialect is None:
+        try:
+            bind = session.get_bind()
+            if bind is not None and getattr(bind, "dialect", None) is not None:
+                session_dialect = bind.dialect.name
+        except Exception:
+            session_dialect = None
+
     validated = validate_and_rewrite_sql(
         sql=sql,
         role=role,
         tenant_id=tenant_id,
         max_rows=max_rows,
+        dialect=session_dialect,
     )
     result = await session.execute(text(validated["sanitized_sql"]))
     columns = list(result.keys())
