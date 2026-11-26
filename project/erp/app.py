@@ -23,7 +23,7 @@ from .database import (
     build_health_payload,
     connect_db_with_failover,
     dispose_engine,
-    format_startup_banner,
+    emit_startup_banner_once,
     get_active_engine,
     verify_db_connection,
 )
@@ -53,11 +53,8 @@ def create_app(target_engine: Optional[AsyncEngine] = None) -> FastAPI:
             seed_local_on_failover=True,
             raise_on_db_fail=False,
         )
-        banner = format_startup_banner(
-            build_health_payload(db_status, settings=active_settings)
-        )
-        logger.info("\n%s", banner)
-        print(banner, flush=True)
+        health_payload = build_health_payload(db_status, settings=active_settings)
+        emit_startup_banner_once(health_payload)
         yield
         if target_engine is not None:
             await dispose_engine(target_engine)

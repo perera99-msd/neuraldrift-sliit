@@ -32,8 +32,9 @@ _NON_RETRYABLE = {
 
 
 def _emit_runtime_log(line: str, level: int = logging.INFO) -> None:
-    """Emit structured non-secret telemetry to logger and stdout."""
-    logger.log(level, line)
+    """Emit structured non-secret telemetry cleanly to configured handlers and stdout."""
+    if logger.hasHandlers():
+        logger.log(level, line)
     print(line, flush=True)
 
 
@@ -315,10 +316,9 @@ class LLMClient:
                             "latency_ms": round(latency_ms, 2),
                         }
                         _emit_runtime_log(
-                            f"[LLM CALL] slot={slot} provider={provider} model={slot_model} "
-                            f"actual_model={resp.actual_model} status=SUCCESS "
-                            f"latency_ms={latency_ms:.2f} tokens={resp.total_tokens} "
-                            f"failover_count={len(failover_attempts)}"
+                            f"[LLM CALL]         slot={slot} | provider={provider} | model={slot_model} "
+                            f"| actual={resp.actual_model} | status=SUCCESS | latency_ms={latency_ms:.1f} "
+                            f"| tokens={resp.total_tokens} | failovers={len(failover_attempts)}"
                         )
                         return resp
                     except asyncio.TimeoutError:
@@ -349,22 +349,22 @@ class LLMClient:
                     if has_more_models_on_key and is_model_endpoint_err:
                         next_m = candidate_models[m_idx + 1]
                         _emit_runtime_log(
-                            f"[LLM MODEL SWITCH] slot={slot} provider={provider} "
-                            f"failed_model={slot_model} reason={reason} -> trying backup_model={next_m}",
+                            f"[LLM MODEL SWITCH] slot={slot} provider={provider} | "
+                            f"failed={slot_model} | reason={reason} -> backup={next_m}",
                             level=logging.WARNING,
                         )
                         continue
 
                     _emit_runtime_log(
-                        f"[LLM FAILOVER] slot={slot} provider={provider} model={slot_model} "
-                        f"status=FAILED reason={reason} -> trying next configured key",
+                        f"[LLM FAILOVER]     slot={slot} | provider={provider} | model={slot_model} "
+                        f"| status=FAILED | reason={reason} -> next=next_key",
                         level=logging.WARNING,
                     )
                     break
 
             _emit_runtime_log(
-                f"[LLM FALLBACK] all_configured_keys_exhausted (tried={len(self.key_chain)}) "
-                "-> activating deterministic rule_fallback",
+                f"[LLM FALLBACK]     exhausted_keys={len(self.key_chain)} "
+                "| status=FALLBACK -> deterministic_rules",
                 level=logging.WARNING,
             )
             self.last_call_meta = {
