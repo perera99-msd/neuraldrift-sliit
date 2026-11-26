@@ -84,3 +84,33 @@
 .rail-scroll::-webkit-scrollbar-thumb {
   background: #334155;
 }
+
+/* Sliding marquee text on row/cell hover */
+.marquee-container {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  position: relative;
+}
+
+.marquee-content {
+  display: inline-block;
+  white-space: nowrap;
+  transition: transform 0.2s ease-out;
+}
+
+.group:hover .marquee-content,
+.marquee-container:hover .marquee-content {
+  animation: marquee-slide 5s ease-in-out infinite alternate;
+}
+
+@keyframes marquee-slide {
+  0%, 25% {
+    transform: translateX(0%);
+  }
+  75%, 100% {
+    transform: translateX(min(0px, calc(100% - 100% - 80px)));
+  }
+}
+
