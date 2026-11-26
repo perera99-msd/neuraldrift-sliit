@@ -62,9 +62,9 @@ function buildThermalPrintHtml(receipt: SaleReceipt, paperWidth: PaperWidth): st
         <td colspan="3" class="item-name">${escapeHtml(ln.item_name)} <span class="sku">(${escapeHtml(ln.sku)})</span></td>
       </tr>
       <tr class="item-meta">
-        <td>${ln.quantity} x Rs.${ln.unit_price.toFixed(2)}</td>
+        <td>${ln.quantity} x LKR ${ln.unit_price.toFixed(2)}</td>
         <td></td>
-        <td class="right">Rs.${ln.line_total.toFixed(2)}</td>
+        <td class="right">LKR ${ln.line_total.toFixed(2)}</td>
       </tr>`
     )
     .join("");
@@ -73,8 +73,8 @@ function buildThermalPrintHtml(receipt: SaleReceipt, paperWidth: PaperWidth): st
   const paymentRows = `
     <div class="kv"><span>Payment Method:</span><span>${escapeHtml(paymentMethodLabel(pm))}</span></div>
     ${pm === "CASH" && (receipt.tender_amount ?? 0) > 0 ? `
-      <div class="kv"><span>Cash Tendered:</span><span>Rs.${(receipt.tender_amount ?? 0).toFixed(2)}</span></div>
-      <div class="kv"><span>Change Given:</span><span>Rs.${(receipt.change_amount ?? 0).toFixed(2)}</span></div>
+      <div class="kv"><span>Cash Tendered:</span><span>LKR ${(receipt.tender_amount ?? 0).toFixed(2)}</span></div>
+      <div class="kv"><span>Change Given:</span><span>LKR ${(receipt.change_amount ?? 0).toFixed(2)}</span></div>
     ` : ""}
     ${pm === "CARD" && receipt.card_last4 ? `
       <div class="kv"><span>Card:</span><span>${escapeHtml(maskCard(receipt.card_last4))}</span></div>
@@ -161,9 +161,9 @@ function buildThermalPrintHtml(receipt: SaleReceipt, paperWidth: PaperWidth): st
 
   <div class="divider"></div>
 
-  <div class="kv"><span>Subtotal</span><span>Rs.${receipt.subtotal.toFixed(2)}</span></div>
-  <div class="kv"><span>Discount (${receipt.discount_pct.toFixed(1)}%)</span><span>-Rs.${receipt.discount_amount.toFixed(2)}</span></div>
-  <div class="kv total-row"><span>TOTAL</span><span>Rs.${receipt.total_amount.toFixed(2)}</span></div>
+  <div class="kv"><span>Subtotal</span><span>LKR ${receipt.subtotal.toFixed(2)}</span></div>
+  <div class="kv"><span>Discount (${receipt.discount_pct.toFixed(1)}%)</span><span>-LKR ${receipt.discount_amount.toFixed(2)}</span></div>
+  <div class="kv total-row"><span>TOTAL</span><span>LKR ${receipt.total_amount.toFixed(2)}</span></div>
 
   <div class="divider"></div>
   <div class="payment-section">
@@ -331,8 +331,8 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
                     <span className="font-normal text-slate-500">({ln.sku})</span>
                   </div>
                   <div className="flex justify-between text-[10px] text-slate-600">
-                    <span>{ln.quantity} × Rs.{ln.unit_price.toFixed(2)}</span>
-                    <span className="font-semibold text-slate-900">Rs.{ln.line_total.toFixed(2)}</span>
+                    <span>{ln.quantity} × LKR {ln.unit_price.toFixed(2)}</span>
+                    <span className="font-semibold text-slate-900">LKR {ln.line_total.toFixed(2)}</span>
                   </div>
                 </div>
               ))}
@@ -343,16 +343,16 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
             {/* Totals */}
             <div className="space-y-1 text-[11px]">
               <div className="flex justify-between">
-                <span>Subtotal</span><span>Rs.{receipt.subtotal.toFixed(2)}</span>
+                <span>Subtotal</span><span>LKR {receipt.subtotal.toFixed(2)}</span>
               </div>
               {receipt.discount_pct > 0 && (
                 <div className="flex justify-between text-slate-600">
                   <span>Discount ({receipt.discount_pct.toFixed(1)}%)</span>
-                  <span>-Rs.{receipt.discount_amount.toFixed(2)}</span>
+                  <span>-LKR {receipt.discount_amount.toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between pt-1 text-sm font-bold text-slate-950">
-                <span>TOTAL</span><span>Rs.{receipt.total_amount.toFixed(2)}</span>
+                <span>TOTAL</span><span>LKR {receipt.total_amount.toFixed(2)}</span>
               </div>
             </div>
 
@@ -368,11 +368,11 @@ export function XPrinterReceiptModal({ receipt, onClose }: XPrinterReceiptModalP
                 <>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Cash Tendered:</span>
-                    <span className="font-semibold">Rs.{(receipt.tender_amount ?? 0).toFixed(2)}</span>
+                    <span className="font-semibold">LKR {(receipt.tender_amount ?? 0).toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Change Given:</span>
-                    <span className="font-semibold text-emerald-700">Rs.{(receipt.change_amount ?? 0).toFixed(2)}</span>
+                    <span className="font-semibold text-emerald-700">LKR {(receipt.change_amount ?? 0).toFixed(2)}</span>
                   </div>
                 </>
               )}

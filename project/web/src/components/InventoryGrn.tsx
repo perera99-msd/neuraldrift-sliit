@@ -4,8 +4,11 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Lock,
   PackageCheck,
+  PanelRightClose,
   RefreshCw,
   Search,
   Sparkles,
@@ -14,6 +17,7 @@ import { ERPItem, PurchaseOrderRow, Role } from "@/types/erp";
 import { canRoleViewCost } from "@/lib/demoData";
 import { createGrn, fetchPurchaseOrders, fetchStockItems } from "@/lib/api";
 import { stockStatus } from "@/components/DashboardOverview";
+import { formatCurrency } from "@/lib/format";
 
 interface InventoryGrnProps {
   role: Role;
@@ -48,6 +52,9 @@ export function InventoryGrn({
   const [query, setQuery] = useState("");
   const [lowOnly, setLowOnly] = useState(false);
   const [loadingStock, setLoadingStock] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [isGrnOpen, setIsGrnOpen] = useState(true);
 
   const [orders, setOrders] = useState<PurchaseOrderRow[]>([]);
   const [poForbidden, setPoForbidden] = useState(false);
@@ -103,6 +110,7 @@ export function InventoryGrn({
       return;
     }
     selectPo(402, 110);
+    setIsGrnOpen(true);
   };
 
   const filtered = useMemo(() => {
@@ -113,6 +121,16 @@ export function InventoryGrn({
       return i.sku.toLowerCase().includes(q) || i.name.toLowerCase().includes(q);
     });
   }, [stock, query, lowOnly]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query, lowOnly, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const paginatedItems = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filtered.slice(start, start + pageSize);
+  }, [filtered, currentPage, pageSize]);
 
   const lineView = (selectedPo?.lines || []).map((ln) => {
     const d = drafts[ln.item_id] || { received: ln.ordered_qty, rejected: 0 };
@@ -156,9 +174,9 @@ export function InventoryGrn({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+    <div className={`relative transition-all duration-300 ${isGrnOpen ? "grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]" : "flex items-start gap-4"}`}>
       {/* Stock table */}
-      <section className="zx-card overflow-hidden" aria-label="Inventory stock">
+      <section className={`zx-card overflow-hidden transition-all duration-300 ${!isGrnOpen ? "flex-1 min-w-0" : ""}`} aria-label="Inventory stock">
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
           <h2 className="mr-auto text-sm font-semibold text-slate-900">
             Inventory stock <span className="ml-1 font-normal text-slate-500 tabular-nums">({filtered.length})</span>
@@ -203,7 +221,7 @@ export function InventoryGrn({
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {filtered.map((it) => {
+              {paginatedItems.map((it) => {
                 const st = stockStatus(it);
                 return (
                   <tr key={it.id} className="hover:bg-slate-50/70">
@@ -213,10 +231,10 @@ export function InventoryGrn({
                     <td className="zx-td text-right tabular-nums font-semibold">{it.stock_qty}</td>
                     <td className="zx-td text-right tabular-nums text-slate-500">{it.reorder_point}</td>
                     <td className="zx-td text-right tabular-nums text-slate-500">{it.safety_stock}</td>
-                    <td className="zx-td text-right tabular-nums">${it.sale_price.toFixed(2)}</td>
+                    <td className="zx-td text-right tabular-nums">{formatCurrency(it.sale_price)}</td>
                     {showCost ? (
                       <td className="zx-td text-right tabular-nums">
-                        {it.unit_cost !== undefined ? `$${it.unit_cost.toFixed(2)}` : "—"}
+                        {it.unit_cost !== undefined ? formatCurrency(it.unit_cost) : "—"}
                       </td>
                     ) : null}
                     <td className="zx-td">
@@ -237,6 +255,54 @@ export function InventoryGrn({
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        {filtered.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-slate-50/50 px-4 py-2.5 text-xs text-slate-600">
+            <div className="flex items-center gap-3">
+              <span>
+                Showing <strong className="font-semibold text-slate-900">{(currentPage - 1) * pageSize + 1}</strong> to{" "}
+                <strong className="font-semibold text-slate-900">{Math.min(currentPage * pageSize, filtered.length)}</strong> of{" "}
+                <strong className="font-semibold text-slate-900">{filtered.length}</strong> items
+              </span>
+              <div className="flex items-center gap-1.5 border-l border-slate-200 pl-3">
+                <span className="text-[11px] text-slate-500">Per page:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  className="rounded border border-line bg-white px-1.5 py-0.5 text-xs font-semibold text-slate-700 shadow-sm outline-none focus:border-indigo-500"
+                >
+                  <option value={10}>10</option>
+                  <option value={15}>15</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-white px-2 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" /> Prev
+              </button>
+              <span className="px-2 font-mono text-[11px] font-semibold text-slate-700">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-white px-2 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : null}
         {!showCost ? (
           <div className="flex items-center gap-2 border-t border-line bg-slate-50 px-4 py-2 text-[11px] text-slate-500">
             <Lock className="h-3.5 w-3.5" /> Unit cost is hidden for the {role} role (RBAC).
@@ -244,17 +310,26 @@ export function InventoryGrn({
         ) : null}
       </section>
 
-      {/* GRN panel */}
-      <section className="zx-card self-start" aria-label="Goods receipt note">
-        <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-          <PackageCheck className="h-4 w-4 text-brand" />
-          <h2 className="text-sm font-semibold text-slate-900">Goods receipt (GRN)</h2>
-          <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
-            ±{TOLERANCE_PCT}% tolerance
-          </span>
-        </div>
+      {/* GRN panel or Collapsed Bookmark Tab */}
+      {isGrnOpen ? (
+        <section className="zx-card self-start shadow-sm transition-all animate-in fade-in duration-200" aria-label="Goods receipt note">
+          <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+            <PackageCheck className="h-4 w-4 text-brand" />
+            <h2 className="text-sm font-semibold text-slate-900">Goods receipt (GRN)</h2>
+            <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+              ±{TOLERANCE_PCT}% tolerance
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsGrnOpen(false)}
+              className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+              title="Collapse GRN Panel"
+            >
+              <PanelRightClose className="h-4 w-4" />
+            </button>
+          </div>
 
-        <div className="space-y-4 p-4">
+          <div className="space-y-4 p-4">
           {poForbidden || role === "Cashier" ? (
             <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
               <Lock className="mt-0.5 h-4 w-4 shrink-0" />
@@ -431,6 +506,30 @@ export function InventoryGrn({
           ) : null}
         </div>
       </section>
+      ) : (
+        /* Vertical Bookmark Tab on right */
+        <aside className="sticky top-6 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsGrnOpen(true)}
+            className="group flex flex-col items-center gap-3 rounded-l-xl border-y border-l border-indigo-200 bg-gradient-to-b from-indigo-50/90 to-white px-2.5 py-4 shadow-sm transition hover:border-indigo-400 hover:bg-white hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            title="Open Goods Receipt (GRN) panel"
+          >
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm transition group-hover:scale-105 group-hover:bg-indigo-700">
+              <PackageCheck className="h-4 w-4" />
+            </div>
+            <div className="flex items-center justify-center py-2">
+              <span className="[writing-mode:vertical-lr] rotate-180 text-xs font-bold tracking-wider text-slate-800 transition group-hover:text-indigo-600">
+                Goods receipt (GRN)
+              </span>
+            </div>
+            <span className="rounded bg-indigo-100 px-1 py-0.5 text-[9px] font-bold text-indigo-700">
+              ±5%
+            </span>
+            <ChevronLeft className="h-3.5 w-3.5 text-slate-400 transition group-hover:translate-x-[-2px] group-hover:text-indigo-600" />
+          </button>
+        </aside>
+      )}
     </div>
   );
 }

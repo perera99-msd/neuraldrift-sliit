@@ -13,6 +13,7 @@ import {
 import { ApprovalItem, Role } from "@/types/erp";
 import { decideApproval, fetchApprovals, resumeAgentCase } from "@/lib/api";
 import { RoleBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
+import { formatCurrency } from "@/lib/format";
 
 interface ApprovalQueueProps {
   activeRole: Role;
@@ -47,7 +48,7 @@ function canRoleDecide(role: Role, item: ApprovalItem): { allowed: boolean; reas
     if (cost > PO_COST_THRESHOLD) {
       return {
         allowed: false,
-        reason: `Estimated cost ($${cost.toFixed(2)}) exceeds the $1,000 Purchasing_Officer cap; Manager or Admin required.`,
+        reason: `Estimated cost (${formatCurrency(cost)}) exceeds the LKR 1,000 Purchasing_Officer cap; Manager or Admin required.`,
       };
     }
   }
@@ -281,7 +282,7 @@ export function ApprovalQueue({
                     <div className="text-right">
                       <div className="text-xs text-slate-500">Est. Impact</div>
                       <div className="font-mono text-sm font-bold text-slate-900">
-                        ${cost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        {formatCurrency(cost)}
                       </div>
                     </div>
                     <div className="text-right">
