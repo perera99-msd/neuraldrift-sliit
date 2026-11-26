@@ -61,14 +61,14 @@ export const TONE_PILL: Record<TelemetryTone, string> = {
 };
 
 export const TAB_TITLES: Record<string, { title: string; subtitle: string }> = {
-  dashboard: { title: "Overview", subtitle: "Operations at a glance" },
-  pos: { title: "POS Checkout", subtitle: "Sales terminal" },
-  inventory: { title: "Stock & GRN", subtitle: "Inventory and goods receipt" },
-  approvals: { title: "Approvals & POs", subtitle: "Human-in-the-loop queue" },
-  traces: { title: "Agent Traces", subtitle: "Inter-agent execution log" },
-  rbac: { title: "Role & Access", subtitle: "Roles, task permissions & user seat quotas" },
+  dashboard: { title: "Overview", subtitle: "Store operations at a glance" },
+  pos: { title: "POS Checkout", subtitle: "Point of sale & thermal billing" },
+  inventory: { title: "Stock & GRN", subtitle: "Inventory levels & goods receiving" },
+  approvals: { title: "Approvals & POs", subtitle: "Purchase orders & manager review queue" },
+  traces: { title: "System & Traces", subtitle: "Backend health, AI failover & live agent traces" },
+  rbac: { title: "Role & Access", subtitle: "Staff roles, permissions & seat quotas" },
   saas_tenants: {
-    title: "SaaS Business Tenants",
-    subtitle: "Onboarding approvals, seat quotas & workspace lifecycle",
+    title: "SaaS Tenants",
+    subtitle: "Business workspaces, approvals & lifecycle",
   },
 };

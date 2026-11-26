@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Lock, RefreshCw } from "lucide-react";
 import { ApprovalQueue } from "@/components/ApprovalQueue";
 import { AiCopilotDrawer, PendingPrompt } from "@/components/AiCopilotDrawer";
 import { BrandMark } from "@/components/BrandMark";
 import { DashboardOverview } from "@/components/DashboardOverview";
 import { InventoryGrn } from "@/components/InventoryGrn";
-import { LiveTraceViewer } from "@/components/LiveTraceViewer";
 import { LoginPortal } from "@/components/LoginPortal";
 import { PosScreen } from "@/components/PosScreen";
 import { RoleAccessManager } from "@/components/RoleAccessManager";
@@ -15,6 +15,7 @@ import { SaasLandingView } from "@/components/SaasLandingView";
 import { SaasOnboardingForm } from "@/components/SaasOnboardingForm";
 import { SaasTenantsConsole } from "@/components/SaasTenantsConsole";
 import { SidebarNav } from "@/components/SidebarNav";
+import { SystemDiagnosticsPanel } from "@/components/SystemDiagnosticsPanel";
 import { TopHeader } from "@/components/TopHeader";
 import {
   ApprovalItem,
@@ -336,41 +337,64 @@ export default function ZentioWorkspacePage() {
   }
 
   if (!session) {
-    if (publicView === "onboarding") {
-      return (
-        <SaasOnboardingForm
-          selectedPlan={selectedPlan}
-          onBackToPlans={() => setPublicView("landing")}
-          onOpenSignIn={() => setPublicView("login")}
-          onRegistered={(newSession) => {
-            setSession(newSession);
-            setStatusNotice(null);
-            setActiveTab("dashboard");
-          }}
-        />
-      );
-    }
-    if (publicView === "login") {
-      return (
-        <LoginPortal
-          health={health}
-          healthLoading={healthLoading}
-          onRetryHealth={() => void loadHealth()}
-          onSignIn={handleSignIn}
-          onOfflineDemo={handleOfflineDemo}
-          onBackToStorefront={() => setPublicView("landing")}
-        />
-      );
-    }
     return (
-      <SaasLandingView
-        health={health}
-        onSelectPlan={(plan) => {
-          setSelectedPlan(plan);
-          setPublicView("onboarding");
-        }}
-        onOpenSignIn={() => setPublicView("login")}
-      />
+      <AnimatePresence mode="wait">
+        {publicView === "onboarding" ? (
+          <motion.div
+            key="public-onboarding"
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <SaasOnboardingForm
+              selectedPlan={selectedPlan}
+              onBackToPlans={() => setPublicView("landing")}
+              onOpenSignIn={() => setPublicView("login")}
+              onRegistered={(newSession) => {
+                setSession(newSession);
+                setStatusNotice(null);
+                setActiveTab("dashboard");
+              }}
+            />
+          </motion.div>
+        ) : publicView === "login" ? (
+          <motion.div
+            key="public-login"
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <LoginPortal
+              health={health}
+              healthLoading={healthLoading}
+              onRetryHealth={() => void loadHealth()}
+              onSignIn={handleSignIn}
+              onOfflineDemo={handleOfflineDemo}
+              onBackToStorefront={() => setPublicView("landing")}
+              onOpenOnboarding={() => setPublicView("onboarding")}
+            />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="public-landing"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <SaasLandingView
+              health={health}
+              onSelectPlan={(plan) => {
+                setSelectedPlan(plan);
+                setPublicView("onboarding");
+              }}
+              onOpenSignIn={() => setPublicView("login")}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     );
   }
 
@@ -383,13 +407,17 @@ export default function ZentioWorkspacePage() {
 
   const pendingApprovalCount = approvals.filter((a) => a.status === "PENDING").length;
   const demoMode = Boolean(health?.runtime?.demo_mode);
-  const leftPad = collapsed ? "lg:pl-[68px]" : "lg:pl-[240px]";
+  const leftPad = collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]";
   const rightPad =
     copilotOpen && copilotMode === "docked"
       ? copilotExpanded
         ? "xl:pr-[680px]"
         : "xl:pr-[420px]"
       : "";
+  const workspaceName =
+    session.business_name && session.tenantId !== defaultTenantId
+      ? session.business_name
+      : "Zentio Workspace";
 
   return (
     <div className="min-h-screen bg-canvas">
@@ -412,6 +440,7 @@ export default function ZentioWorkspacePage() {
         <TopHeader
           activeTab={activeTab}
           tenantId={session.tenantId}
+          workspaceName={workspaceName}
           health={health}
           lastLlm={lastLlm}
           activeRole={session.role}
@@ -561,9 +590,18 @@ export default function ZentioWorkspacePage() {
           )}
 
           {activeTab === "traces" && (
-            <LiveTraceViewer
+            <SystemDiagnosticsPanel
+              health={health}
+              healthLoading={healthLoading}
+              onRefreshHealth={loadHealth}
+              lastLlm={lastLlm}
               token={session.token}
               isOnline={session.online}
+              tenantId={session.tenantId}
+              activeRole={session.role}
+              permissionsCount={session.permissions?.length ?? 0}
+              onboardingStatus={session.onboarding_status}
+              tenantStatus={session.tenant_status}
               traces={traces}
               onTracesLoaded={setTraces}
             />
