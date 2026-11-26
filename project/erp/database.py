@@ -37,7 +37,7 @@ class DatabaseConnectionFailedError(RuntimeError):
 
 
 class Base(DeclarativeBase):
-    """Shared declarative base for all Zentio ERP ORM models."""
+    """Shared declarative base for all 13 core Zentio ERP ORM models."""
 
 
 def _enable_sqlite_foreign_keys(dbapi_connection: object, _connection_record: object) -> None:
@@ -184,6 +184,10 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                 await conn.execute(
                     text("ALTER TABLE employees ADD COLUMN email VARCHAR(200) NOT NULL DEFAULT ''")
                 )
+            if "assigned_role" not in col_names:
+                await conn.execute(
+                    text("ALTER TABLE employees ADD COLUMN assigned_role VARCHAR(64) NOT NULL DEFAULT ''")
+                )
             await conn.execute(
                 text(
                     "UPDATE employees SET email = username || '@zentio-erp.io' "
@@ -209,6 +213,11 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
             await conn.execute(
                 text(
                     "ALTER TABLE employees ADD COLUMN IF NOT EXISTS email VARCHAR(200) NOT NULL DEFAULT ''"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE employees ADD COLUMN IF NOT EXISTS assigned_role VARCHAR(64) NOT NULL DEFAULT ''"
                 )
             )
             await conn.execute(

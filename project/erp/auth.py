@@ -212,10 +212,15 @@ async def login(
     )
 
     token = create_access_token(employee)
+    from .rbac import get_user_tasks
+
+    assigned_tasks = await get_user_tasks(db, employee)
     return TokenResponse(
         access_token=token,
         token_type="bearer",
         role=employee.role,
+        assigned_role=employee.effective_role,
+        permissions=assigned_tasks,
         tenant_id=employee.tenant_id,
         username=employee.username,
         email=recipient_email,
@@ -253,6 +258,31 @@ async def get_login_email_logs(
 
 
 @router.get("/me", response_model=EmployeeResponse)
-async def get_me(current_user: Employee = Depends(get_current_user)) -> Employee:
+async def get_me(current_user: Employee = Depends(get_current_user)) -> EmployeeResponse:
     """Return the authenticated employee profile without sensitive fields."""
-    return current_user
+    return EmployeeResponse(
+        id=current_user.id,
+        tenant_id=current_user.tenant_id,
+        username=current_user.username,
+        role=current_user.role,
+        assigned_role=current_user.effective_role,
+        email=current_user.email,
+        masked_contact=current_user.masked_contact,
+    )
+
+
+@router.get("/me/permissions")
+async def get_my_permissions(
+    current_user: Employee = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return the authenticated user's effective role and assigned task permissions."""
+    from .rbac import get_user_tasks
+
+    tasks = await get_user_tasks(db, current_user)
+    return {
+        "username": current_user.username,
+        "role": current_user.role.value,
+        "assigned_role": current_user.effective_role,
+        "permissions": tasks,
+    }

@@ -1,0 +1,477 @@
+"""RBAC Role, Task Assignment, and User CRUD REST endpoints."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user, hash_password
+from ..database import get_db
+from ..email_service import get_colombo_now
+from ..models import (
+    Approval,
+    Employee,
+    EmployeeRole,
+    GoodsReceivedNote,
+    RoleDefinition,
+    Sale,
+    StockMovement,
+)
+from ..rbac import (
+    TASK_CATALOG,
+    ensure_default_roles,
+    require_task,
+    sanitize_tasks,
+)
+from ..schemas import (
+    EmployeeCreate,
+    EmployeeResponse,
+    EmployeeRoleAssign,
+    EmployeeUpdate,
+    RoleCreate,
+    RoleResponse,
+    RoleUpdate,
+    TaskCatalogItem,
+)
+
+router = APIRouter(prefix="/api/rbac", tags=["rbac"])
+
+
+async def _resolve_role_assignment(
+    db: AsyncSession,
+    tenant_id: str,
+    role_name: str,
+) -> tuple[EmployeeRole, str]:
+    """Resolve a role name (built-in or custom) into `(base_role_enum, assigned_role_str)`."""
+    clean_name = (role_name or "").strip()
+    if not clean_name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error_code": "INVALID_ROLE", "message": "Role name cannot be empty."},
+        )
+    await ensure_default_roles(db, tenant_id)
+    role_def = (
+        await db.execute(
+            select(RoleDefinition).where(
+                RoleDefinition.tenant_id == tenant_id,
+                RoleDefinition.name == clean_name,
+            )
+        )
+    ).scalar_one_or_none()
+    if role_def is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error_code": "ROLE_NOT_FOUND", "role_name": clean_name},
+        )
+    return role_def.base_role, role_def.name
+
+
+@router.get("/tasks", response_model=list[TaskCatalogItem])
+async def list_task_catalog(
+    _current_user: Employee = Depends(get_current_user),
+) -> list[TaskCatalogItem]:
+    """Return all assignable RBAC action tasks grouped by module."""
+    return [TaskCatalogItem(**item) for item in TASK_CATALOG]
+
+
+@router.get("/roles", response_model=list[RoleResponse])
+async def list_roles(
+    current_user: Employee = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[RoleResponse]:
+    """List all system and custom roles for the current tenant with user counts."""
+    roles = await ensure_default_roles(db, current_user.tenant_id)
+    employees = (
+        await db.execute(
+            select(Employee).where(Employee.tenant_id == current_user.tenant_id)
+        )
+    ).scalars().all()
+    counts = Counter(emp.effective_role for emp in employees)
+
+    return [
+        RoleResponse(
+            id=r.id,
+            tenant_id=r.tenant_id,
+            name=r.name,
+            description=r.description,
+            base_role=r.base_role,
+            is_system=r.is_system,
+            tasks_json=list(r.tasks_json or []),
+            user_count=int(counts.get(r.name, 0)),
+            created_at=r.created_at,
+            updated_at=r.updated_at,
+        )
+        for r in roles
+    ]
+
+
+@router.post("/roles", response_model=RoleResponse, status_code=status.HTTP_201_CREATED)
+async def create_role(
+    payload: RoleCreate,
+    current_user: Employee = Depends(require_task("rbac:manage_roles")),
+    db: AsyncSession = Depends(get_db),
+) -> RoleResponse:
+    """Create a new custom role with assigned tasks."""
+    await ensure_default_roles(db, current_user.tenant_id)
+    clean_name = payload.name.strip()
+    existing = (
+        await db.execute(
+            select(RoleDefinition).where(
+                RoleDefinition.tenant_id == current_user.tenant_id,
+                RoleDefinition.name == clean_name,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error_code": "ROLE_EXISTS", "message": f"Role '{clean_name}' already exists."},
+        )
+
+    now = get_colombo_now()
+    role_def = RoleDefinition(
+        tenant_id=current_user.tenant_id,
+        name=clean_name,
+        description=payload.description.strip(),
+        base_role=payload.base_role,
+        is_system=False,
+        tasks_json=sanitize_tasks(payload.tasks),
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(role_def)
+    await db.commit()
+    await db.refresh(role_def)
+
+    return RoleResponse(
+        id=role_def.id,
+        tenant_id=role_def.tenant_id,
+        name=role_def.name,
+        description=role_def.description,
+        base_role=role_def.base_role,
+        is_system=role_def.is_system,
+        tasks_json=list(role_def.tasks_json or []),
+        user_count=0,
+        created_at=role_def.created_at,
+        updated_at=role_def.updated_at,
+    )
+
+
+@router.put("/roles/{role_id}", response_model=RoleResponse)
+async def update_role(
+    role_id: int,
+    payload: RoleUpdate,
+    current_user: Employee = Depends(require_task("rbac:manage_roles")),
+    db: AsyncSession = Depends(get_db),
+) -> RoleResponse:
+    """Update a role's description, base tier, or assigned task permissions."""
+    await ensure_default_roles(db, current_user.tenant_id)
+    role_def = (
+        await db.execute(
+            select(RoleDefinition).where(
+                RoleDefinition.id == role_id,
+                RoleDefinition.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if role_def is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error_code": "ROLE_NOT_FOUND", "role_id": role_id},
+        )
+
+    if payload.description is not None:
+        role_def.description = payload.description.strip()
+    if payload.base_role is not None and not role_def.is_system:
+        role_def.base_role = payload.base_role
+    if payload.tasks is not None:
+        cleaned = sanitize_tasks(payload.tasks)
+        # Prevent Admin from locking itself out of role/user management
+        if role_def.name == EmployeeRole.ADMIN.value:
+            for required in ("rbac:manage_roles", "rbac:manage_users"):
+                if required not in cleaned:
+                    cleaned.append(required)
+        role_def.tasks_json = cleaned
+
+    role_def.updated_at = get_colombo_now()
+    await db.commit()
+    await db.refresh(role_def)
+
+    employees = (
+        await db.execute(
+            select(Employee).where(Employee.tenant_id == current_user.tenant_id)
+        )
+    ).scalars().all()
+    user_count = sum(1 for emp in employees if emp.effective_role == role_def.name)
+
+    return RoleResponse(
+        id=role_def.id,
+        tenant_id=role_def.tenant_id,
+        name=role_def.name,
+        description=role_def.description,
+        base_role=role_def.base_role,
+        is_system=role_def.is_system,
+        tasks_json=list(role_def.tasks_json or []),
+        user_count=user_count,
+        created_at=role_def.created_at,
+        updated_at=role_def.updated_at,
+    )
+
+
+@router.delete("/roles/{role_id}")
+async def delete_role(
+    role_id: int,
+    current_user: Employee = Depends(require_task("rbac:manage_roles")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str | int]:
+    """Delete a custom role (system roles and roles with active users cannot be deleted)."""
+    role_def = (
+        await db.execute(
+            select(RoleDefinition).where(
+                RoleDefinition.id == role_id,
+                RoleDefinition.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if role_def is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error_code": "ROLE_NOT_FOUND", "role_id": role_id},
+        )
+    if role_def.is_system:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error_code": "SYSTEM_ROLE_PROTECTED", "message": "Built-in system roles cannot be deleted."},
+        )
+
+    employees = (
+        await db.execute(
+            select(Employee).where(Employee.tenant_id == current_user.tenant_id)
+        )
+    ).scalars().all()
+    if any(emp.effective_role == role_def.name for emp in employees):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error_code": "ROLE_IN_USE",
+                "message": f"Reassign users off '{role_def.name}' before deleting this role.",
+            },
+        )
+
+    await db.delete(role_def)
+    await db.commit()
+    return {"status": "deleted", "role_id": role_id}
+
+
+# ---------------------------------------------------------------------------
+# User CRUD & Role Assignment
+# ---------------------------------------------------------------------------
+
+
+@router.get("/users", response_model=list[EmployeeResponse])
+async def list_users(
+    current_user: Employee = Depends(require_task("rbac:manage_users")),
+    db: AsyncSession = Depends(get_db),
+) -> list[EmployeeResponse]:
+    """List all employees in the current tenant without sensitive password fields."""
+    rows = (
+        await db.execute(
+            select(Employee)
+            .where(Employee.tenant_id == current_user.tenant_id)
+            .order_by(Employee.id.asc())
+        )
+    ).scalars().all()
+    return [
+        EmployeeResponse(
+            id=u.id,
+            tenant_id=u.tenant_id,
+            username=u.username,
+            role=u.role,
+            assigned_role=u.effective_role,
+            email=u.email,
+            masked_contact=u.masked_contact,
+        )
+        for u in rows
+    ]
+
+
+@router.post("/users", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED)
+async def create_user(
+    payload: EmployeeCreate,
+    current_user: Employee = Depends(require_task("rbac:manage_users")),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeResponse:
+    """Create a new employee account and assign a system or custom role."""
+    clean_username = payload.username.strip()
+    existing = (
+        await db.execute(select(Employee).where(Employee.username == clean_username))
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error_code": "USERNAME_EXISTS", "message": f"Username '{clean_username}' already exists."},
+        )
+
+    target_role_name = (payload.assigned_role or payload.role.value).strip()
+    base_role, resolved_name = await _resolve_role_assignment(
+        db, current_user.tenant_id, target_role_name
+    )
+
+    emp = Employee(
+        tenant_id=current_user.tenant_id,
+        username=clean_username,
+        role=base_role,
+        assigned_role=resolved_name,
+        password_hash=hash_password(payload.password),
+        email=(payload.email or "").strip(),
+        masked_contact=(payload.masked_contact or "").strip(),
+    )
+    db.add(emp)
+    await db.commit()
+    await db.refresh(emp)
+
+    return EmployeeResponse(
+        id=emp.id,
+        tenant_id=emp.tenant_id,
+        username=emp.username,
+        role=emp.role,
+        assigned_role=emp.effective_role,
+        email=emp.email,
+        masked_contact=emp.masked_contact,
+    )
+
+
+@router.put("/users/{user_id}", response_model=EmployeeResponse)
+async def update_user(
+    user_id: int,
+    payload: EmployeeUpdate,
+    current_user: Employee = Depends(require_task("rbac:manage_users")),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeResponse:
+    """Update an existing employee's contact details, password, or assigned role."""
+    emp = (
+        await db.execute(
+            select(Employee).where(
+                Employee.id == user_id,
+                Employee.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if emp is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error_code": "USER_NOT_FOUND", "user_id": user_id},
+        )
+
+    if payload.email is not None:
+        emp.email = payload.email.strip()
+    if payload.masked_contact is not None:
+        emp.masked_contact = payload.masked_contact.strip()
+    if payload.password:
+        emp.password_hash = hash_password(payload.password)
+    if payload.assigned_role is not None:
+        base_role, resolved_name = await _resolve_role_assignment(
+            db, current_user.tenant_id, payload.assigned_role
+        )
+        emp.role = base_role
+        emp.assigned_role = resolved_name
+
+    await db.commit()
+    await db.refresh(emp)
+    return EmployeeResponse(
+        id=emp.id,
+        tenant_id=emp.tenant_id,
+        username=emp.username,
+        role=emp.role,
+        assigned_role=emp.effective_role,
+        email=emp.email,
+        masked_contact=emp.masked_contact,
+    )
+
+
+@router.put("/users/{user_id}/role", response_model=EmployeeResponse)
+async def assign_user_role(
+    user_id: int,
+    payload: EmployeeRoleAssign,
+    current_user: Employee = Depends(require_task("rbac:manage_users")),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeResponse:
+    """Assign a system or custom role to an employee."""
+    return await update_user(
+        user_id=user_id,
+        payload=EmployeeUpdate(assigned_role=payload.role_name),
+        current_user=current_user,
+        db=db,
+    )
+
+
+@router.delete("/users/{user_id}")
+async def delete_user(
+    user_id: int,
+    current_user: Employee = Depends(require_task("rbac:manage_users")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str | int]:
+    """Delete an employee account (blocks deleting self or the last Admin)."""
+    if user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error_code": "CANNOT_DELETE_SELF", "message": "You cannot delete your own active account."},
+        )
+
+    emp = (
+        await db.execute(
+            select(Employee).where(
+                Employee.id == user_id,
+                Employee.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if emp is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error_code": "USER_NOT_FOUND", "user_id": user_id},
+        )
+
+    if emp.effective_role == EmployeeRole.ADMIN.value:
+        admins = (
+            await db.execute(
+                select(Employee).where(
+                    Employee.tenant_id == current_user.tenant_id,
+                    Employee.role == EmployeeRole.ADMIN,
+                )
+            )
+        ).scalars().all()
+        if len(admins) <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"error_code": "LAST_ADMIN_PROTECTED", "message": "Cannot delete the last Admin account."},
+            )
+
+    # Reassign historical audit/transaction FKs to the acting admin before deleting
+    await db.execute(
+        update(Sale)
+        .where(Sale.cashier_id == emp.id)
+        .values(cashier_id=current_user.id)
+    )
+    await db.execute(
+        update(GoodsReceivedNote)
+        .where(GoodsReceivedNote.received_by == emp.id)
+        .values(received_by=current_user.id)
+    )
+    await db.execute(
+        update(StockMovement)
+        .where(StockMovement.actor_id == emp.id)
+        .values(actor_id=current_user.id)
+    )
+    await db.execute(
+        update(Approval)
+        .where(Approval.reviewer_id == emp.id)
+        .values(reviewer_id=None)
+    )
+
+    await db.delete(emp)
+    await db.commit()
+    return {"status": "deleted", "user_id": user_id}

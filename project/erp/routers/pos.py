@@ -18,6 +18,7 @@ except ImportError:  # pragma: no cover
     from config import get_settings
 
 from ..auth import can_view_cost, get_current_user, require_roles
+from ..rbac import require_task
 from ..database import get_db
 from ..email_service import get_colombo_now
 from ..models import Employee, EmployeeRole, Item, MovementType, Sale, SaleLine, StockMovement, utc_now
@@ -401,7 +402,7 @@ async def get_sale_receipt(
 async def create_sale(
     payload: SaleCreate,
     current_user: Employee = Depends(
-        require_roles(EmployeeRole.CASHIER, EmployeeRole.MANAGER, EmployeeRole.ADMIN)
+        require_task("pos:checkout")
     ),
     db: AsyncSession = Depends(get_db),
 ) -> POSSaleResponse:
@@ -542,7 +543,7 @@ async def create_sale(
 async def void_sale(
     sale_id: int,
     current_user: Employee = Depends(
-        require_roles(EmployeeRole.CASHIER, EmployeeRole.MANAGER, EmployeeRole.ADMIN)
+        require_task("pos:void_sale")
     ),
     db: AsyncSession = Depends(get_db),
 ) -> Sale:

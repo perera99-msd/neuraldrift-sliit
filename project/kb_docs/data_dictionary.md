@@ -145,6 +145,20 @@ The human approval queue for agent-proposed writes.
 - `reviewer_id`: foreign key to `employees.id`. Empty until a decision is made.
 - `decision_note`: reviewer's explanation.
 
+## Table: roles
+
+Custom role definitions for role-based action control (RBAC).
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: foreign key to `employees.tenant_id` scope (string, indexed).
+- `name`: unique role name within the tenant (e.g. `cashier_limited`, `warehouse_lead`).
+- `description`: optional human-readable description of the role's purpose.
+- `tasks_json`: JSON array of task keys granted to this role (e.g. `["pos:checkout", "inventory:view_cost"]`).
+- `is_system`: boolean — `true` for built-in system roles that cannot be deleted.
+- `base_role`: the underlying `EmployeeRole` enum value this custom role extends (e.g. `CASHIER`, `MANAGER`).
+- `created_at`: UTC timestamp when the role was created.
+- `updated_at`: UTC timestamp of the last modification.
+
 ## Relationship Summary
 
 - `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.
