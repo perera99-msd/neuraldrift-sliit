@@ -380,12 +380,18 @@ class SaleLineResponse(BaseModel):
 
 
 class SaleCreate(BaseModel):
-    """Request payload for executing a POS sale."""
+    """Request payload for executing a POS sale with full payment details."""
 
     tenant_id: str = "tenant_demo"
     cashier_id: Optional[int] = None
     discount_pct: float = Field(default=0.0, ge=0.0, le=100.0)
     lines: List[SaleLineCreate] = Field(min_length=1)
+    # Payment method: CASH | CARD | MOBILE | OTHER
+    payment_method: str = Field(default="CASH", max_length=16)
+    tender_amount: float = Field(default=0.0, ge=0.0)
+    card_last4: str = Field(default="", max_length=4)
+    bank_name: str = Field(default="", max_length=120)
+    transaction_ref: str = Field(default="", max_length=64)
 
 
 class SaleResponse(BaseModel):
@@ -401,6 +407,12 @@ class SaleResponse(BaseModel):
     discount_pct: float
     total_amount: float
     is_voided: bool
+    payment_method: str = "CASH"
+    tender_amount: float = 0.0
+    change_amount: float = 0.0
+    card_last4: str = ""
+    bank_name: str = ""
+    transaction_ref: str = ""
     lines: List[SaleLineResponse] = Field(default_factory=list)
 
 
@@ -439,6 +451,12 @@ class SaleReceiptResponse(BaseModel):
     discount_amount: float
     total_amount: float
     is_voided: bool
+    payment_method: str = "CASH"
+    tender_amount: float = 0.0
+    change_amount: float = 0.0
+    card_last4: str = ""
+    bank_name: str = ""
+    transaction_ref: str = ""
     lines: List[SaleReceiptLineResponse] = Field(default_factory=list)
 
 
@@ -466,6 +484,7 @@ class SaleSummaryRow(BaseModel):
     discount_pct: float
     total_amount: float
     is_voided: bool
+    payment_method: str = "CASH"
     line_count: int
     total_units: int
 

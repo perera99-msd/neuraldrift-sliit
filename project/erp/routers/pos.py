@@ -19,6 +19,7 @@ except ImportError:  # pragma: no cover
 
 from ..auth import can_view_cost, get_current_user, require_roles
 from ..database import get_db
+from ..email_service import get_colombo_now
 from ..models import Employee, EmployeeRole, Item, MovementType, Sale, SaleLine, StockMovement, utc_now
 from ..schemas import (
     ItemCashierResponse,
@@ -281,6 +282,7 @@ async def list_sales_paginated(
             discount_pct=round(float(sale.discount_pct), 2),
             total_amount=round(float(sale.total_amount), 2),
             is_voided=sale.is_voided,
+            payment_method=getattr(sale, "payment_method", "CASH") or "CASH",
             line_count=len(sale.lines),
             total_units=sum(ln.quantity for ln in sale.lines),
         )
@@ -370,7 +372,7 @@ async def get_sale_receipt(
         tenant_id=sale.tenant_id,
         transaction_type=tx_type,
         sale_timestamp=sale_ts,
-        printed_at=utc_now(),
+        printed_at=get_colombo_now(),
         cashier_id=sale.cashier_id,
         cashier_username=cashier_username,
         cashier_role=cashier_role,
@@ -385,6 +387,12 @@ async def get_sale_receipt(
         discount_amount=discount_amount,
         total_amount=round(float(sale.total_amount), 2),
         is_voided=sale.is_voided,
+        payment_method=getattr(sale, "payment_method", "CASH") or "CASH",
+        tender_amount=round(float(getattr(sale, "tender_amount", 0.0) or 0.0), 2),
+        change_amount=round(float(getattr(sale, "change_amount", 0.0) or 0.0), 2),
+        card_last4=getattr(sale, "card_last4", "") or "",
+        bank_name=getattr(sale, "bank_name", "") or "",
+        transaction_ref=getattr(sale, "transaction_ref", "") or "",
         lines=receipt_lines,
     )
 
@@ -460,13 +468,25 @@ async def create_sale(
         else current_user.id
     )
 
+    # Compute change for cash payments
+    _change_amount = 0.0
+    if payload.payment_method.upper() == "CASH" and payload.tender_amount > 0:
+        _change_amount = max(0.0, round(payload.tender_amount - total_amount, 2))
+
     sale = Sale(
         tenant_id=current_user.tenant_id,
         cashier_id=cashier_id,
+        timestamp=get_colombo_now(),
         subtotal=subtotal,
         discount_pct=payload.discount_pct,
         total_amount=total_amount,
         is_voided=False,
+        payment_method=payload.payment_method.upper()[:16],
+        tender_amount=round(payload.tender_amount, 2),
+        change_amount=_change_amount,
+        card_last4=payload.card_last4[:4] if payload.card_last4 else "",
+        bank_name=payload.bank_name[:120] if payload.bank_name else "",
+        transaction_ref=payload.transaction_ref[:64] if payload.transaction_ref else "",
     )
     db.add(sale)
     await db.flush()

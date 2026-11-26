@@ -167,8 +167,16 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
     eng = target_engine or get_active_engine()
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        # Ensure `employees.email` exists on pre-existing SQLite or PostgreSQL/Neon databases.
+        # Ensure `employees.email` and `sales` payment columns exist on pre-existing databases.
         dialect_name = eng.url.get_backend_name()
+        _SALE_PAYMENT_COLS = [
+            ("payment_method", "VARCHAR(16) NOT NULL DEFAULT 'CASH'"),
+            ("tender_amount", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("change_amount", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("card_last4", "VARCHAR(4) NOT NULL DEFAULT ''"),
+            ("bank_name", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("transaction_ref", "VARCHAR(64) NOT NULL DEFAULT ''"),
+        ]
         if dialect_name.startswith("sqlite"):
             cols_res = await conn.execute(text("PRAGMA table_info(employees)"))
             col_names = {str(row[1]).lower() for row in cols_res.fetchall()}
@@ -189,6 +197,14 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                     "WHERE username = 'admin1' AND (email IS NULL OR email = '' OR email = 'admin1@zentio-erp.io')"
                 )
             )
+            # Migrate new Sale payment columns on SQLite
+            sales_cols_res = await conn.execute(text("PRAGMA table_info(sales)"))
+            sales_col_names = {str(row[1]).lower() for row in sales_cols_res.fetchall()}
+            for col_name, col_def in _SALE_PAYMENT_COLS:
+                if col_name not in sales_col_names:
+                    await conn.execute(
+                        text(f"ALTER TABLE sales ADD COLUMN {col_name} {col_def}")
+                    )
         elif dialect_name.startswith("postgres"):
             await conn.execute(
                 text(
@@ -208,6 +224,11 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                     "WHERE username = 'admin1' AND (email IS NULL OR email = '' OR email = 'admin1@zentio-erp.io')"
                 )
             )
+            # Migrate new Sale payment columns on PostgreSQL
+            for col_name, col_def in _SALE_PAYMENT_COLS:
+                await conn.execute(
+                    text(f"ALTER TABLE sales ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
+                )
 
 
 async def dispose_engine(target_engine: AsyncEngine | None = None) -> None:
