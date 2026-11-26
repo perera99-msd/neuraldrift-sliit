@@ -145,6 +145,40 @@ The human approval queue for agent-proposed writes.
 - `reviewer_id`: foreign key to `employees.id`. Empty until a decision is made.
 - `decision_note`: reviewer's explanation.
 
+## Table: roles
+
+Custom role definitions for role-based action control (RBAC).
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: foreign key to `employees.tenant_id` scope (string, indexed).
+- `name`: unique role name within the tenant (e.g. `cashier_limited`, `warehouse_lead`).
+- `description`: optional human-readable description of the role's purpose.
+- `tasks_json`: JSON array of task keys granted to this role (e.g. `["pos:checkout", "inventory:view_cost"]`).
+- `is_system`: boolean — `true` for built-in system roles that cannot be deleted.
+- `base_role`: the underlying `EmployeeRole` enum value this custom role extends (e.g. `CASHIER`, `MANAGER`).
+- `created_at`: UTC timestamp when the role was created.
+- `updated_at`: UTC timestamp of the last modification.
+
+## Table: saas_tenants
+
+Multi-tenant SaaS business workspace registrations, subscription plans, branding logos, and onboarding approval states.
+
+- `id`: string primary key (`tenant_demo` or `tenant_<slug>_<6hex>`).
+- `slug`: unique URL-safe tenant slug (indexed).
+- `business_name`: registered legal or trading name of the business.
+- `owner_name`: full name of the registering business owner.
+- `contact_email`: owner/work contact email address (indexed).
+- `business_phone`: optional contact phone number.
+- `business_address`: optional registered address.
+- `industry`: optional business vertical or industry category.
+- `logo_url`: optional company logo URL (`/api/saas/logos/<filename>` or `/zentio-mark.svg`).
+- `plan_code`: subscribed SaaS tier (`core_full`, `growth_multi_branch`, `enterprise_ai_cluster`).
+- `status`: workspace lifecycle status (`ACTIVE`, `PENDING_APPROVAL`, `REJECTED`, `SUSPENDED`).
+- `decision_note`: optional review note recorded by a Zentio Platform Admin.
+- `approved_at`: UTC timestamp when approved.
+- `approved_by`: username of the Platform Admin who decided the registration.
+- `created_at`: UTC timestamp when the business registered.
+
 ## Relationship Summary
 
 - `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.

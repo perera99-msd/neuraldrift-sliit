@@ -5,7 +5,216 @@ export type Role =
   | "Manager"
   | "Admin";
 
-export type TabId = "pos" | "approvals" | "chat" | "traces";
+export type TabId =
+  | "dashboard"
+  | "pos"
+  | "inventory"
+  | "approvals"
+  | "traces"
+  | "rbac"
+  | "saas_tenants";
+
+export interface LlmFailoverAttempt {
+  slot?: string;
+  provider?: string;
+  model?: string;
+  status?: string;
+  reason?: string;
+  [key: string]: unknown;
+}
+
+export interface HealthLlmSlot {
+  slot: string;
+  priority: number;
+  provider: string;
+  model: string;
+  backup_models?: string[];
+  tier?: string;
+  selection_mode?: string;
+  provider_slot_index?: number;
+}
+
+export interface HealthPayload {
+  status: string;
+  service?: string;
+  default_tenant_id?: string;
+  database: {
+    connected: boolean;
+    state?: string;
+    active_tier?: string;
+    failover_used?: boolean;
+    dialect?: string;
+    provider?: string;
+    host?: string;
+    database?: string;
+    latency_ms?: number;
+    version?: string;
+    failover_policy?: string;
+    failover_attempts?: Array<Record<string, unknown>>;
+    error?: string;
+  };
+  llm: {
+    mode: string;
+    configured_key_count: number;
+    max_key_slots: number;
+    selection_strategy?: string;
+    ordered_chain: HealthLlmSlot[];
+    final_fallback?: string;
+  };
+  runtime: {
+    demo_mode: boolean;
+    default_tenant_id?: string;
+    version?: string;
+  };
+}
+
+export interface LlmMeta {
+  active_key_slot: string;
+  llm_provider: string;
+  llm_model: string;
+  failover_attempts: LlmFailoverAttempt[];
+  latency_ms?: number;
+  at: string;
+}
+
+export interface LoginEmailDispatchStatus {
+  status: string;
+  sent: boolean;
+  recipient: string;
+  subject: string;
+  mode: string;
+  message: string;
+}
+
+export interface AuthSession {
+  token: string | null;
+  username: string;
+  role: Role;
+  assignedRole?: string;
+  permissions?: string[];
+  tenantId: string;
+  online: boolean;
+  email?: string;
+  emailNotification?: LoginEmailDispatchStatus | null;
+  onboarding_status?: string;
+  tenant_status?: string;
+  business_name?: string;
+  logo_url?: string | null;
+}
+
+export interface SaasPlan {
+  code: string;
+  name: string;
+  tagline: string;
+  price_label: string;
+  billing_period: string;
+  badge: string;
+  available: boolean;
+  coming_soon: boolean;
+  highlighted?: boolean;
+  features: string[];
+}
+
+export type SaasLifecycleDecision =
+  | "APPROVE"
+  | "REJECT"
+  | "DISABLE"
+  | "SUSPEND"
+  | "ENABLE"
+  | "ACTIVATE";
+
+export interface RoleSeatQuota {
+  role: Role;
+  used: number;
+  max: number | null;
+  remaining: number | null;
+  unlimited: boolean;
+  at_limit: boolean;
+}
+
+export interface TenantSeatQuotaSummary {
+  tenant_id: string;
+  plan_code: string;
+  unlimited: boolean;
+  total_used: number;
+  total_max: number | null;
+  role_quotas: Record<string, RoleSeatQuota>;
+}
+
+export interface SaasTenantRegistration {
+  id: string;
+  slug: string;
+  business_name: string;
+  owner_name: string;
+  contact_email: string;
+  business_phone?: string | null;
+  business_address?: string | null;
+  industry?: string | null;
+  logo_url?: string | null;
+  plan_code: string;
+  status: string;
+  decision_note?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  created_at: string;
+  seat_counts?: Record<string, number>;
+  seat_limits?: Record<string, number | null>;
+  unlimited_seats?: boolean;
+  total_users?: number;
+  max_total_users?: number | null;
+}
+
+export interface SaasTenantDetail extends SaasTenantRegistration {
+  users: EmployeeAccount[];
+  role_quotas?: Record<string, RoleSeatQuota>;
+}
+
+export interface TaskCatalogItem {
+  key: string;
+  label: string;
+  group: string;
+  description: string;
+}
+
+export interface RoleDefinitionRecord {
+  id: number;
+  tenant_id: string;
+  name: string;
+  description: string;
+  base_role: Role;
+  is_system: boolean;
+  tasks_json: string[];
+  user_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmployeeAccount {
+  id: number;
+  tenant_id: string;
+  username: string;
+  role: Role;
+  assigned_role: string;
+  email: string;
+  masked_contact: string;
+  onboarding_status?: string;
+}
+
+export interface PurchaseOrderLine {
+  id?: number;
+  po_id?: number;
+  item_id: number;
+  ordered_qty: number;
+  unit_price?: number;
+}
+
+export interface PurchaseOrderRow {
+  id: number;
+  supplier_id: number;
+  status: string;
+  created_at?: string;
+  lines: PurchaseOrderLine[];
+}
 
 export type AgentTarget = "auto" | "pos_agent" | "db_agent" | "help_agent";
 
@@ -140,6 +349,11 @@ export interface ChatMessage {
   tokens_in?: number;
   tokens_out?: number;
   cost_usd?: number;
+  active_key_slot?: string;
+  llm_provider?: string;
+  llm_model?: string;
+  failover_attempts?: LlmFailoverAttempt[];
+  sale_id?: number | null;
 }
 
 export interface AgentChatApiResponse {
@@ -161,6 +375,11 @@ export interface AgentChatApiResponse {
   pending_approval_id?: string | null;
   dry_run_diff?: Record<string, unknown> | null;
   fallback_used: boolean;
+  active_key_slot?: string;
+  llm_provider?: string;
+  llm_model?: string;
+  failover_attempts?: LlmFailoverAttempt[];
+  sale_id?: number | null;
   latency_ms: number;
   tokens_in: number;
   tokens_out: number;
@@ -205,4 +424,127 @@ export interface TraceEntry {
   requires_approval: boolean;
   fallback_used: boolean;
   error?: string | null;
+  active_key_slot?: string | null;
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  failover_attempts?: LlmFailoverAttempt[] | null;
+}
+
+export interface HeldBillEntry {
+  hold_id: string;
+  held_at: string;
+  held_by: string;
+  role: Role;
+  note?: string;
+  discount_pct: number;
+  lines: Array<{
+    item_id: number;
+    sku: string;
+    name: string;
+    quantity: number;
+    unit_price: number;
+  }>;
+  subtotal: number;
+  total_amount: number;
+}
+
+export interface SaleLineRecord {
+  id: number;
+  tenant_id: string;
+  sale_id: number;
+  item_id: number;
+  quantity: number;
+  unit_price: number;
+}
+
+export interface SaleRecord {
+  id: number;
+  tenant_id: string;
+  cashier_id: number;
+  timestamp: string;
+  subtotal: number;
+  discount_pct: number;
+  total_amount: number;
+  is_voided: boolean;
+  payment_method?: string;
+  tender_amount?: number;
+  change_amount?: number;
+  card_last4?: string;
+  bank_name?: string;
+  transaction_ref?: string;
+  lines: SaleLineRecord[];
+}
+
+export interface SaleReceiptLine {
+  id: number;
+  item_id: number;
+  sku: string;
+  item_name: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
+}
+
+export interface SaleReceipt {
+  sale_id: number;
+  invoice_number: string;
+  tenant_id: string;
+  transaction_type: string;
+  sale_timestamp: string;
+  printed_at: string;
+  cashier_id: number;
+  cashier_username: string;
+  cashier_role: string;
+  printed_by_username: string;
+  printed_by_role: string;
+  company_name: string;
+  company_address: string;
+  company_phone: string;
+  company_email: string;
+  subtotal: number;
+  discount_pct: number;
+  discount_amount: number;
+  total_amount: number;
+  is_voided: boolean;
+  payment_method?: string;
+  tender_amount?: number;
+  change_amount?: number;
+  card_last4?: string;
+  bank_name?: string;
+  transaction_ref?: string;
+  lines: SaleReceiptLine[];
+}
+
+export interface PaginatedPosItemsResponse {
+  items: ERPItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  categories: string[];
+}
+
+export interface SaleSummaryRow {
+  id: number;
+  invoice_number: string;
+  tenant_id: string;
+  cashier_id: number;
+  cashier_username: string;
+  timestamp: string;
+  subtotal: number;
+  discount_pct: number;
+  total_amount: number;
+  is_voided: boolean;
+  payment_method?: string;
+  line_count: number;
+  total_units: number;
+}
+
+export interface PaginatedPosSalesResponse {
+  sales: SaleSummaryRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  next_cursor_id?: number | null;
 }

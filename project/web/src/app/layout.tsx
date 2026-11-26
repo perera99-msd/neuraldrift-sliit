@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Zentio ERP — Multi-Agent Retail & Supply Chain Copilot",
+  title: "Zentio ERP — AI-Native Retail & Supply Chain Workspace",
   description:
-    "Role-aware Multi-Agent ERP dashboard (POS Screen, Approval Queue, Agent Chat & Live Trace Viewer) by Team Neural Drift (SLIIT).",
+    "Role-aware multi-agent ERP workspace (POS, inventory & GRN, human approvals, agent traces) by Team Neural Drift (SLIIT).",
+  icons: { icon: "/zentio-mark.svg" },
 };
 
 export default function RootLayout({
@@ -14,7 +15,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">{children}</body>
+      <body className="min-h-screen bg-canvas text-slate-900 antialiased">{children}</body>
     </html>
   );
 }

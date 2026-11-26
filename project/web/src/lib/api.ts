@@ -3,10 +3,26 @@ import {
   AgentResumeApiResponse,
   AgentTarget,
   ApprovalItem,
+  AuthSession,
   ChatMessage,
+  EmployeeAccount,
   ERPItem,
+  HealthPayload,
+  LlmMeta,
+  PurchaseOrderRow,
   ROLE_DIRECTORY,
   Role,
+  RoleDefinitionRecord,
+  SaasLifecycleDecision,
+  SaasPlan,
+  SaasTenantDetail,
+  SaasTenantRegistration,
+  SaleReceipt,
+  SaleRecord,
+  PaginatedPosItemsResponse,
+  PaginatedPosSalesResponse,
+  TaskCatalogItem,
+  TenantSeatQuotaSummary,
   TraceEntry,
   TraceQueryParams,
 } from "@/types/erp";
@@ -89,6 +105,11 @@ export async function postPosSale(
   payload: {
     discount_pct: number;
     lines: Array<{ item_id: number; quantity: number }>;
+    payment_method?: string;
+    tender_amount?: number;
+    card_last4?: string;
+    bank_name?: string;
+    transaction_ref?: string;
   }
 ): Promise<{
   ok: boolean;
@@ -124,6 +145,143 @@ export async function postPosSale(
 }
 
 export const createPosSale = postPosSale;
+
+export async function fetchPosSales(
+  token: string | null,
+  limit = 10
+): Promise<{ sales: SaleRecord[]; live: boolean }> {
+  if (!token) return { sales: [], live: false };
+  try {
+    const resp = await fetch(apiUrl(`/api/pos/sales?limit=${limit}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const rows = (await resp.json()) as SaleRecord[];
+      return { sales: rows, live: true };
+    }
+  } catch {
+    // Fall back to empty list on offline/network failure
+  }
+  return { sales: [], live: false };
+}
+
+export async function fetchSaleReceipt(
+  token: string | null,
+  saleId: number,
+  billType?: string
+): Promise<{ ok: boolean; receipt?: SaleReceipt; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — connect to FastAPI to load DB billing receipt." };
+  }
+  try {
+    const qs = billType ? `?bill_type=${encodeURIComponent(billType)}` : "";
+    const resp = await fetch(apiUrl(`/api/pos/sales/${saleId}/receipt${qs}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, receipt: body as SaleReceipt };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function fetchPaginatedPosItems(
+  token: string | null,
+  role: Role,
+  params: {
+    q?: string;
+    category?: string;
+    in_stock_only?: boolean;
+    page?: number;
+    page_size?: number;
+  }
+): Promise<{ data?: PaginatedPosItemsResponse; live: boolean }> {
+  if (!token) return { live: false };
+  try {
+    const qs = new URLSearchParams();
+    if (params.q && params.q.trim()) qs.set("q", params.q.trim());
+    if (params.category && params.category !== "ALL") qs.set("category", params.category);
+    if (params.in_stock_only) qs.set("in_stock_only", "true");
+    qs.set("page", String(params.page ?? 1));
+    qs.set("page_size", String(params.page_size ?? 25));
+
+    const resp = await fetch(apiUrl(`/api/pos/items/paginated?${qs.toString()}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const payload = (await resp.json()) as PaginatedPosItemsResponse;
+      return {
+        live: true,
+        data: {
+          ...payload,
+          items: payload.items.map((item) => sanitizeItemForRole(item, role)),
+        },
+      };
+    }
+  } catch {
+    // Fall back to client-side pagination on offline/network errors
+  }
+  return { live: false };
+}
+
+export async function lookupPosItemBySku(
+  token: string | null,
+  role: Role,
+  sku: string
+): Promise<{ ok: boolean; item?: ERPItem; notFound?: boolean }> {
+  if (!token) return { ok: false };
+  try {
+    const resp = await fetch(
+      apiUrl(`/api/pos/items/by-sku/${encodeURIComponent(sku.trim().toUpperCase())}`),
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (resp.status === 404) return { ok: false, notFound: true };
+    if (resp.ok) {
+      const item = (await resp.json()) as ERPItem;
+      return { ok: true, item: sanitizeItemForRole(item, role) };
+    }
+  } catch {
+    // Fallback below
+  }
+  return { ok: false };
+}
+
+export async function fetchPaginatedPosSales(
+  token: string | null,
+  params: {
+    q?: string;
+    date_from?: string;
+    date_to?: string;
+    status_filter?: "all" | "active" | "voided";
+    page?: number;
+    page_size?: number;
+  }
+): Promise<{ data?: PaginatedPosSalesResponse; live: boolean }> {
+  if (!token) return { live: false };
+  try {
+    const qs = new URLSearchParams();
+    if (params.q && params.q.trim()) qs.set("q", params.q.trim());
+    if (params.date_from) qs.set("date_from", params.date_from);
+    if (params.date_to) qs.set("date_to", params.date_to);
+    if (params.status_filter) qs.set("status_filter", params.status_filter);
+    qs.set("page", String(params.page ?? 1));
+    qs.set("page_size", String(params.page_size ?? 15));
+
+    const resp = await fetch(apiUrl(`/api/pos/sales/paginated?${qs.toString()}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const payload = (await resp.json()) as PaginatedPosSalesResponse;
+      return { live: true, data: payload };
+    }
+  } catch {
+    // Network failure handled gracefully
+  }
+  return { live: false };
+}
 
 export async function fetchApprovals(
   token: string | null
@@ -432,6 +590,14 @@ export async function sendAgentChat(
       });
       if (resp.ok) {
         const data = (await resp.json()) as AgentChatApiResponse;
+        emitLlmMeta({
+          active_key_slot: data.active_key_slot || "none",
+          llm_provider: data.llm_provider || "rule_fallback",
+          llm_model: data.llm_model || "deterministic-rules",
+          failover_attempts: data.failover_attempts || [],
+          latency_ms: data.latency_ms,
+          at: new Date().toISOString(),
+        });
         return {
           live: true,
           raw: data,
@@ -458,6 +624,10 @@ export async function sendAgentChat(
             tokens_in: data.tokens_in,
             tokens_out: data.tokens_out,
             cost_usd: data.cost_usd,
+            active_key_slot: data.active_key_slot || "none",
+            llm_provider: data.llm_provider || "rule_fallback",
+            llm_model: data.llm_model || "deterministic-rules",
+            failover_attempts: data.failover_attempts || [],
           },
         };
       }
@@ -469,4 +639,712 @@ export async function sendAgentChat(
     live: false,
     reply: buildSimulatedChatReply(text, payload.role, payload.target),
   };
+}
+
+
+// ---------------------------------------------------------------------------
+// SaaS runtime additions: health telemetry, credential login, stock, PO & GRN
+// ---------------------------------------------------------------------------
+
+type LlmMetaListener = (meta: LlmMeta) => void;
+const llmMetaListeners = new Set<LlmMetaListener>();
+
+/** Subscribe to the latest LLM routing metadata (slot/provider/model) emitted by live agent calls. */
+export function subscribeLlmMeta(listener: LlmMetaListener): () => void {
+  llmMetaListeners.add(listener);
+  return () => {
+    llmMetaListeners.delete(listener);
+  };
+}
+
+function emitLlmMeta(meta: LlmMeta): void {
+  llmMetaListeners.forEach((fn) => fn(meta));
+}
+
+export function describeApiError(body: unknown, status: number): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+    const d = detail as Record<string, unknown>;
+    const code = String(d.rbac_code || d.error_code || "ERROR");
+    if (d.message) return `${code}: ${String(d.message)}`;
+    const extra = Object.entries(d)
+      .filter(([k]) => !["error_code", "rbac_code", "message"].includes(k))
+      .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+      .join(", ");
+    return extra ? `${code}: ${extra}` : code;
+  }
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((x) => (x as { msg?: string })?.msg)
+      .filter(Boolean)
+      .join("; ");
+    if (msgs) return msgs;
+  }
+  return `Request failed (HTTP ${status})`;
+}
+
+function normalizeRole(raw: string | undefined, username: string): Role {
+  const cleaned = String(raw || "").replace(/\s+/g, "_");
+  const byRole = ROLE_DIRECTORY.find((r) => r.role.toLowerCase() === cleaned.toLowerCase());
+  if (byRole) return byRole.role;
+  const byUser = ROLE_DIRECTORY.find((r) => r.username === username);
+  return byUser ? byUser.role : "Cashier";
+}
+
+/** Fetch sanitized runtime telemetry (DB state, LLM key chain, demo mode). Never contains secrets. */
+export async function fetchHealth(): Promise<HealthPayload | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const resp = await fetch(apiUrl("/api/health"), { signal: controller.signal });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    return (await resp.json()) as HealthPayload;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAuthTenants(defaultTenant = DEFAULT_TENANT_ID): Promise<string[]> {
+  try {
+    const resp = await fetch(apiUrl("/api/auth/tenants"));
+    if (resp.ok) {
+      const body = (await resp.json()) as { tenants?: string[] };
+      if (Array.isArray(body.tenants) && body.tenants.length > 0) {
+        return body.tenants;
+      }
+    }
+  } catch {
+    // Fallback to default tenant below
+  }
+  return [defaultTenant];
+}
+
+export async function loginWithCredentials(
+  username: string,
+  password: string,
+  options?: { tenantId?: string }
+): Promise<{ ok: boolean; session?: AuthSession; errorMessage?: string; networkError?: boolean }> {
+  try {
+    const resp = await fetch(apiUrl("/api/auth/login"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: username.trim(),
+        password,
+        ...(options?.tenantId?.trim() ? { tenant_id: options.tenantId.trim() } : {}),
+
+      }),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        errorMessage:
+          resp.status === 401
+            ? "Invalid username or password."
+            : describeApiError(body, resp.status),
+      };
+    }
+    return {
+      ok: true,
+      session: {
+        token: body.access_token || null,
+        username: body.username || username.trim(),
+        role: normalizeRole(body.role, body.username || username.trim()),
+        assignedRole: body.assigned_role || body.role || username.trim(),
+        permissions: Array.isArray(body.permissions) ? body.permissions : [],
+        tenantId: body.tenant_id || DEFAULT_TENANT_ID,
+        online: true,
+        email: body.email || "",
+        emailNotification: body.email_notification || null,
+        onboarding_status: body.onboarding_status || "APPROVED",
+        tenant_status: body.tenant_status || "ACTIVE",
+        business_name: body.business_name || "",
+        logo_url: body.logo_url || null,
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      networkError: true,
+      errorMessage: "Cannot reach the Zentio API. Check that the server is running.",
+    };
+  }
+}
+
+export async function validateToken(token: string): Promise<boolean> {
+  try {
+    const resp = await fetch(apiUrl("/api/auth/me"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchStockItems(
+  token: string | null,
+  role: Role
+): Promise<{ items: ERPItem[]; live: boolean }> {
+  if (token) {
+    try {
+      const resp = await fetch(apiUrl("/api/stock/items?limit=500"), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.ok) {
+        const rows: ERPItem[] = await resp.json();
+        return { items: rows.map((item) => sanitizeItemForRole(item, role)), live: true };
+      }
+    } catch {
+      // fall through to demo catalog
+    }
+  }
+  return { items: DEMO_ITEMS_RAW.map((item) => sanitizeItemForRole(item, role)), live: false };
+}
+
+export async function fetchPurchaseOrders(
+  token: string | null
+): Promise<{ orders: PurchaseOrderRow[]; live: boolean; forbidden?: boolean }> {
+  if (!token) return { orders: [], live: false };
+  try {
+    const resp = await fetch(apiUrl("/api/po/?limit=200"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.status === 403) return { orders: [], live: true, forbidden: true };
+    if (resp.ok) {
+      const rows = (await resp.json()) as PurchaseOrderRow[];
+      return { orders: rows, live: true };
+    }
+  } catch {
+    // network failure handled below
+  }
+  return { orders: [], live: false };
+}
+
+export async function createGrn(
+  token: string | null,
+  payload: {
+    po_id: number;
+    notes?: string;
+    lines: Array<{ item_id: number; received_qty: number; rejected_qty: number }>;
+  }
+): Promise<{
+  ok: boolean;
+  status: number;
+  data?: Record<string, unknown>;
+  errorMessage?: string;
+  errorDetail?: Record<string, unknown>;
+}> {
+  if (!token) {
+    return { ok: false, status: 0, errorMessage: "Offline mode — start the FastAPI server to record a GRN." };
+  }
+  try {
+    const resp = await fetch(apiUrl("/api/grn/"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        po_id: payload.po_id,
+        notes: payload.notes || null,
+        lines: payload.lines,
+      }),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const detail = (body as { detail?: unknown })?.detail;
+      return {
+        ok: false,
+        status: resp.status,
+        errorMessage: describeApiError(body, resp.status),
+        errorDetail:
+          detail && typeof detail === "object" && !Array.isArray(detail)
+            ? (detail as Record<string, unknown>)
+            : undefined,
+      };
+    }
+    return { ok: true, status: resp.status, data: body as Record<string, unknown> };
+  } catch (err) {
+    return { ok: false, status: 0, errorMessage: String(err) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Role-Based Action Management (Roles, Tasks & User CRUD)
+// ---------------------------------------------------------------------------
+
+export async function fetchMyPermissions(
+  token: string | null
+): Promise<{ ok: boolean; assignedRole?: string; permissions?: string[] }> {
+  if (!token) return { ok: false };
+  try {
+    const resp = await fetch(apiUrl("/api/auth/me/permissions"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!resp.ok) return { ok: false };
+    const body = await resp.json();
+    return {
+      ok: true,
+      assignedRole: body.assigned_role,
+      permissions: Array.isArray(body.permissions) ? body.permissions : [],
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function fetchRbacTaskCatalog(
+  token: string | null
+): Promise<{ ok: boolean; tasks: TaskCatalogItem[]; errorMessage?: string }> {
+  if (!token) return { ok: false, tasks: [], errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/tasks"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => []);
+    if (!resp.ok) return { ok: false, tasks: [], errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, tasks: body as TaskCatalogItem[] };
+  } catch (err) {
+    return { ok: false, tasks: [], errorMessage: String(err) };
+  }
+}
+
+export async function fetchRbacRoles(
+  token: string | null
+): Promise<{ ok: boolean; roles: RoleDefinitionRecord[]; errorMessage?: string }> {
+  if (!token) return { ok: false, roles: [], errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/roles"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => []);
+    if (!resp.ok) return { ok: false, roles: [], errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, roles: body as RoleDefinitionRecord[] };
+  } catch (err) {
+    return { ok: false, roles: [], errorMessage: String(err) };
+  }
+}
+
+export async function createRbacRole(
+  token: string | null,
+  payload: { name: string; description: string; base_role: Role; tasks: string[] }
+): Promise<{ ok: boolean; role?: RoleDefinitionRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/roles"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, role: body as RoleDefinitionRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function updateRbacRole(
+  token: string | null,
+  roleId: number,
+  payload: { description?: string; base_role?: Role; tasks?: string[] }
+): Promise<{ ok: boolean; role?: RoleDefinitionRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/rbac/roles/${roleId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, role: body as RoleDefinitionRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function deleteRbacRole(
+  token: string | null,
+  roleId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/rbac/roles/${roleId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function fetchRbacQuotas(
+  token: string | null
+): Promise<{ ok: boolean; quotas?: TenantSeatQuotaSummary; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/quotas"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, quotas: body as TenantSeatQuotaSummary };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function fetchRbacUsers(
+  token: string | null
+): Promise<{
+  ok: boolean;
+  users: EmployeeAccount[];
+  quotas?: TenantSeatQuotaSummary;
+  errorMessage?: string;
+}> {
+  if (!token) return { ok: false, users: [], errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/users"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, users: [], errorMessage: describeApiError(body, resp.status) };
+    if (Array.isArray(body)) {
+      return { ok: true, users: body as EmployeeAccount[] };
+    }
+    const obj = body as {
+      users?: EmployeeAccount[];
+      tenant_id?: string;
+      plan_code?: string;
+      unlimited?: boolean;
+      total_used?: number;
+      total_max?: number | null;
+      role_quotas?: TenantSeatQuotaSummary["role_quotas"];
+    };
+    const quotas: TenantSeatQuotaSummary | undefined = obj.role_quotas
+      ? {
+          tenant_id: obj.tenant_id || DEFAULT_TENANT_ID,
+          plan_code: obj.plan_code || "core_full",
+          unlimited: Boolean(obj.unlimited),
+          total_used: Number(obj.total_used ?? 0),
+          total_max: obj.total_max ?? null,
+          role_quotas: obj.role_quotas,
+        }
+      : undefined;
+    return { ok: true, users: Array.isArray(obj.users) ? obj.users : [], quotas };
+  } catch (err) {
+    return { ok: false, users: [], errorMessage: String(err) };
+  }
+}
+
+export async function createRbacUser(
+  token: string | null,
+  payload: {
+    username: string;
+    password: string;
+    email: string;
+    masked_contact: string;
+    assigned_role: string;
+  }
+): Promise<{ ok: boolean; user?: EmployeeAccount; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/rbac/users"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, user: body as EmployeeAccount };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function updateRbacUser(
+  token: string | null,
+  userId: number,
+  payload: {
+    email?: string;
+    masked_contact?: string;
+    password?: string;
+    assigned_role?: string;
+  }
+): Promise<{ ok: boolean; user?: EmployeeAccount; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/rbac/users/${userId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, user: body as EmployeeAccount };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function deleteRbacUser(
+  token: string | null,
+  userId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/rbac/users/${userId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// SaaS Storefront Plans, Self-Service Onboarding & Admin Approval
+// ---------------------------------------------------------------------------
+
+export const FALLBACK_SAAS_PLANS: SaasPlan[] = [
+  {
+    code: "core_full",
+    name: "Zentio Core — Full System",
+    tagline: "Complete AI-native retail, inventory, procurement & multi-agent control suite.",
+    price_label: "LKR 14,900 / mo",
+    billing_period: "monthly",
+    badge: "Available Now",
+    available: true,
+    coming_soon: false,
+    highlighted: true,
+    features: [
+      "POS Checkout, Barcode Scan, Hold/Recall Bills & X-Printer Thermal Receipts",
+      "Inventory Ledger & 5% Warehouse GRN Over-Receipt Tolerance Control",
+      "Purchase Orders & Human-in-the-Loop Dry-Run Approval Gates",
+      "SQLGlot Read-Only AST Guard & Dynamic 5-Tier RBAC Task Security",
+      "10-Slot Multi-Provider LLM Failover Chain + Deterministic Fallback",
+      "Role-Aware Tri-Agent AI Copilot (POS, DB & System, Help Agents)",
+      "Includes 10 Staff Seats (1 Admin, 2 Managers, 2 Purchasing, 2 Storekeepers, 3 Cashiers)",
+    ],
+  },
+  {
+    code: "growth_multi_branch",
+    name: "Zentio Growth — Multi-Branch Pro",
+    tagline: "Unified multi-warehouse stock routing, inter-branch transfers & consolidated P&L.",
+    price_label: "LKR 39,900 / mo",
+    billing_period: "monthly",
+    badge: "Coming Soon",
+    available: false,
+    coming_soon: true,
+    highlighted: false,
+    features: [
+      "Everything in Zentio Core — Full System",
+      "Multi-Warehouse & Cross-Branch Stock Transfer Workflows",
+      "Automated Regional Supplier Allocation & Consolidated Forecasting",
+      "Branch-Level Manager Approval Hierarchies & Audit Exports",
+    ],
+  },
+  {
+    code: "enterprise_ai_cluster",
+    name: "Zentio Enterprise — Custom AI & ERP",
+    tagline: "Dedicated VPC isolation, custom ERP/SAP connectors & 99.95% SLA telemetry.",
+    price_label: "Custom Pricing",
+    billing_period: "annual",
+    badge: "Coming Soon",
+    available: false,
+    coming_soon: true,
+    highlighted: false,
+    features: [
+      "Dedicated Single-Tenant PostgreSQL & Private LLM Gateway",
+      "Custom ERP / Accounting / Payment Gateway Connectors",
+      "Custom Domain Branding, SSO/SAML & Dedicated Solutions Architect",
+      "24/7 Priority Incident SLA & Real-Time Compliance Streaming",
+    ],
+  },
+];
+
+export async function fetchSaasPlans(): Promise<{ plans: SaasPlan[]; live: boolean }> {
+  try {
+    const resp = await fetch(apiUrl("/api/saas/plans"));
+    if (resp.ok) {
+      const body = await resp.json();
+      const rows = Array.isArray(body) ? body : body?.plans;
+      if (Array.isArray(rows) && rows.length > 0) {
+        return { plans: rows as SaasPlan[], live: true };
+      }
+    }
+  } catch {
+    // Offline fallback below
+  }
+  return { plans: FALLBACK_SAAS_PLANS, live: false };
+}
+
+export async function registerSaasBusiness(
+  formData: FormData
+): Promise<{
+  ok: boolean;
+  session?: AuthSession;
+  tenant?: SaasTenantRegistration;
+  errorMessage?: string;
+}> {
+  try {
+    const resp = await fetch(apiUrl("/api/saas/register"), {
+      method: "POST",
+      body: formData,
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    const session: AuthSession = {
+      token: body.access_token || null,
+      username: body.username || "owner",
+      role: normalizeRole(body.role, body.username || "owner"),
+      assignedRole: body.assigned_role || body.role || "Admin",
+      permissions: Array.isArray(body.permissions) ? body.permissions : [],
+      tenantId: body.tenant_id || DEFAULT_TENANT_ID,
+      online: true,
+      email: body.email || "",
+      onboarding_status: body.onboarding_status || "PENDING_APPROVAL",
+      tenant_status: body.tenant_status || "PENDING_APPROVAL",
+      business_name: body.business_name || body.tenant?.business_name || "",
+      logo_url: body.logo_url || body.tenant?.logo_url || null,
+    };
+    return {
+      ok: true,
+      session,
+      tenant: body.tenant as SaasTenantRegistration | undefined,
+    };
+  } catch {
+    return {
+      ok: false,
+      errorMessage: "Cannot reach the Zentio API. Start the backend server to register a business.",
+    };
+  }
+}
+
+export async function fetchMeProfile(
+  token: string | null
+): Promise<{
+  ok: boolean;
+  status?: number;
+  errorMessage?: string;
+  onboarding_status?: string;
+  tenant_status?: string;
+  business_name?: string;
+  logo_url?: string | null;
+  assigned_role?: string;
+  email?: string;
+}> {
+  if (!token) return { ok: false };
+  try {
+    const resp = await fetch(apiUrl("/api/auth/me"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        status: resp.status,
+        errorMessage: describeApiError(body, resp.status),
+      };
+    }
+    return {
+      ok: true,
+      status: resp.status,
+      onboarding_status: body.onboarding_status || "APPROVED",
+      tenant_status: body.tenant_status || "ACTIVE",
+      business_name: body.business_name || "",
+      logo_url: body.logo_url || null,
+      assigned_role: body.assigned_role,
+      email: body.email,
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function fetchSaasRegistrations(
+  token: string | null,
+  statusFilter?: string
+): Promise<{ ok: boolean; registrations: SaasTenantRegistration[]; errorMessage?: string }> {
+  if (!token) return { ok: false, registrations: [], errorMessage: "Offline mode" };
+  try {
+    const qs =
+      statusFilter && statusFilter !== "ALL"
+        ? `?status=${encodeURIComponent(statusFilter)}`
+        : "";
+    const resp = await fetch(apiUrl(`/api/saas/registrations${qs}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => []);
+    if (!resp.ok) {
+      return {
+        ok: false,
+        registrations: [],
+        errorMessage: describeApiError(body, resp.status),
+      };
+    }
+    const list = Array.isArray(body) ? body : body?.registrations || [];
+    return { ok: true, registrations: list as SaasTenantRegistration[] };
+  } catch (err) {
+    return { ok: false, registrations: [], errorMessage: String(err) };
+  }
+}
+
+export async function fetchSaasTenantDetail(
+  token: string | null,
+  tenantId: string
+): Promise<{ ok: boolean; detail?: SaasTenantDetail; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(
+      apiUrl(`/api/saas/registrations/${encodeURIComponent(tenantId)}`),
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, detail: body as SaasTenantDetail };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function decideSaasRegistration(
+  token: string | null,
+  tenantId: string,
+  decision: SaasLifecycleDecision,
+  note?: string
+): Promise<{ ok: boolean; registration?: SaasTenantRegistration; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(
+      apiUrl(`/api/saas/registrations/${encodeURIComponent(tenantId)}/decide`),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ decision, note: note || null }),
+      }
+    );
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, registration: body as SaasTenantRegistration };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
 }

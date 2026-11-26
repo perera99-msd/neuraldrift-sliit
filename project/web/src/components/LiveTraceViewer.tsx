@@ -1,10 +1,23 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Activity, AlertCircle, Clock, Coins, Cpu, RefreshCw, Upload } from "lucide-react";
+import {
+  Activity,
+  AlertCircle,
+  BookOpen,
+  Clock,
+  Coins,
+  Cpu,
+  Database,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+  Upload,
+} from "lucide-react";
 import { TraceEntry } from "@/types/erp";
 import { fetchAgentTraces } from "@/lib/api";
 import { FallbackWarningBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
+import { ModelRoutingPill } from "@/components/ModelRoutingPill";
 
 const INTENT_STYLES: Record<string, string> = {
   event: "bg-sky-100 text-sky-900 ring-sky-200",
@@ -267,10 +280,31 @@ export function LiveTraceViewer({
                 {entry.requires_approval && <WorkflowStatusBadge status="PENDING_HUMAN" compact />}
                 {entry.error && <WorkflowStatusBadge status="FAILED" compact />}
                 {entry.fallback_used && <FallbackWarningBadge compact />}
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                  <ShieldCheck className="h-3 w-3" /> RBAC Enforced
+                </span>
+                {(entry.sender === "db_agent" || (entry.action_or_tool || "").includes("sql")) && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200">
+                    <Database className="h-3 w-3" /> SQLGlot Guard
+                  </span>
+                )}
+                {(entry.requires_approval || entry.intent === "proposal") && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                    <Lock className="h-3 w-3" /> Approval Gate
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-slate-500">
-                <span>{entry.model}</span>
+                <ModelRoutingPill
+                  showLatency={false}
+                  info={{
+                    active_key_slot: entry.active_key_slot,
+                    llm_provider: entry.llm_provider || (entry.fallback_used ? "rule_fallback" : undefined),
+                    llm_model: entry.llm_model || entry.model,
+                    failover_attempts: entry.failover_attempts,
+                  }}
+                />
                 <span>{entry.latency_ms.toFixed(1)}ms</span>
                 <span>
                   {entry.prompt_tokens}/{entry.completion_tokens} tok
@@ -286,6 +320,33 @@ export function LiveTraceViewer({
               <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 <span className="font-mono">{entry.error}</span>
+              </div>
+            )}
+
+            {entry.failover_attempts && entry.failover_attempts.length > 0 && (
+              <div className="mt-2 space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <div className="font-semibold">Key failover before success</div>
+                {entry.failover_attempts.map((f, idx) => (
+                  <div key={idx} className="font-mono text-[11px]">
+                    {f.slot} · {f.provider} · {f.model} → {f.reason || f.status}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {entry.evidence_ids && entry.evidence_ids.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                  <BookOpen className="h-3.5 w-3.5 text-indigo-500" /> Citations:
+                </span>
+                {entry.evidence_ids.map((eid) => (
+                  <span
+                    key={eid}
+                    className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-700 ring-1 ring-slate-200"
+                  >
+                    {eid}
+                  </span>
+                ))}
               </div>
             )}
 

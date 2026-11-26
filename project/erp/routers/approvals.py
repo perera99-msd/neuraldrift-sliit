@@ -13,8 +13,9 @@ try:
 except ImportError:  # pragma: no cover
     from config import get_settings
 
-from ..auth import require_roles
+from ..auth import require_approved_onboarding, require_roles
 from ..database import get_db
+from ..rbac import require_task
 from ..models import AgentCase, AgentCaseStatus, Approval, ApprovalStatus, Employee, EmployeeRole
 from ..schemas import ApprovalDecisionRequest, ApprovalResponse
 
@@ -77,16 +78,12 @@ async def get_approval(
 
 
 @router.post("/{approval_id}/decision", response_model=ApprovalResponse)
+@router.post("/{approval_id}/decide", response_model=ApprovalResponse, include_in_schema=False)
 async def decide_approval(
     approval_id: str,
     payload: ApprovalDecisionRequest,
-    current_user: Employee = Depends(
-        require_roles(
-            EmployeeRole.PURCHASING_OFFICER,
-            EmployeeRole.MANAGER,
-            EmployeeRole.ADMIN,
-        )
-    ),
+    _onboarding: Employee = Depends(require_approved_onboarding),
+    current_user: Employee = Depends(require_task("po:approve")),
     db: AsyncSession = Depends(get_db),
 ) -> Approval:
     """Approve or reject a pending proposal while recording reviewer_id and decision_note."""

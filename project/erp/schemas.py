@@ -43,6 +43,10 @@ class AgentMessage(BaseModel):
     evidence: List[Dict[str, Any]] = Field(default_factory=list)
     confidence: float = Field(ge=0.0, le=1.0)
     requires_approval: bool = False
+    active_key_slot: str = "none"
+    llm_provider: str = "rule_fallback"
+    llm_model: str = "deterministic-rules"
+    failover_attempts: List[Dict[str, Any]] = Field(default_factory=list)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -72,7 +76,9 @@ class EmployeeBase(BaseModel):
 
     tenant_id: str = "tenant_demo"
     username: str = Field(min_length=2, max_length=120)
-    role: EmployeeRole
+    role: EmployeeRole = EmployeeRole.CASHIER
+    assigned_role: str = ""
+    email: str = ""
     masked_contact: str = ""
 
 
@@ -82,29 +88,208 @@ class EmployeeCreate(EmployeeBase):
     password: str = Field(min_length=6, max_length=128)
 
 
+class EmployeeUpdate(BaseModel):
+    """Request payload for updating an existing employee account."""
+
+    email: Optional[str] = Field(default=None, max_length=200)
+    masked_contact: Optional[str] = Field(default=None, max_length=120)
+    password: Optional[str] = Field(default=None, min_length=6, max_length=128)
+    assigned_role: Optional[str] = Field(default=None, max_length=64)
+
+
+class EmployeeRoleAssign(BaseModel):
+    """Payload to assign a system or custom role to an employee."""
+
+    role_name: str = Field(min_length=1, max_length=64)
+
+
 class EmployeeResponse(EmployeeBase):
     """Public employee representation returned by API endpoints."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    onboarding_status: str = "APPROVED"
+    tenant_status: str = "ACTIVE"
+    business_name: str = ""
+    logo_url: Optional[str] = None
+
+
+class RoleSeatQuota(BaseModel):
+    """Live seat usage and plan cap for a single base RBAC role tier."""
+
+    role: EmployeeRole
+    used: int = 0
+    max: Optional[int] = None
+    remaining: Optional[int] = None
+    unlimited: bool = False
+    at_limit: bool = False
+
+
+class TenantSeatQuotaSummary(BaseModel):
+    """Aggregated role seat usage & Base Package limits for a tenant."""
+
+    tenant_id: str
+    plan_code: str = "core_full"
+    unlimited: bool = False
+    total_used: int = 0
+    total_max: Optional[int] = None
+    role_quotas: Dict[str, RoleSeatQuota] = Field(default_factory=dict)
+
+
+class RbacUsersListResponse(BaseModel):
+    """Employee list enriched with live tenant role seat quotas."""
+
+    users: List[EmployeeResponse] = Field(default_factory=list)
+    tenant_id: str
+    plan_code: str = "core_full"
+    unlimited: bool = False
+    total_used: int = 0
+    total_max: Optional[int] = None
+    role_quotas: Dict[str, RoleSeatQuota] = Field(default_factory=dict)
+
+
+class TaskCatalogItem(BaseModel):
+    """Metadata describing an assignable RBAC task/action."""
+
+    key: str
+    label: str
+    group: str
+    description: str
+
+
+class RoleCreate(BaseModel):
+    """Payload to create a new custom RBAC role."""
+
+    name: str = Field(min_length=2, max_length=64)
+    description: str = Field(default="", max_length=255)
+    base_role: EmployeeRole = EmployeeRole.CASHIER
+    tasks: List[str] = Field(default_factory=list)
+
+
+class RoleUpdate(BaseModel):
+    """Payload to update a role's description or assigned tasks."""
+
+    description: Optional[str] = Field(default=None, max_length=255)
+    base_role: Optional[EmployeeRole] = None
+    tasks: Optional[List[str]] = None
+
+
+class RoleResponse(BaseModel):
+    """Persisted RBAC role with assigned tasks and user count."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    name: str
+    description: str
+    base_role: EmployeeRole
+    is_system: bool
+    tasks_json: List[str] = Field(default_factory=list)
+    user_count: int = 0
+    created_at: datetime
+    updated_at: datetime
 
 
 class LoginRequest(BaseModel):
-    """Credentials payload for JWT authentication."""
+    """Credentials payload for JWT authentication (supports username or email)."""
+
+    tenant_id: Optional[str] = None
+
+
 
     username: str
     password: str
 
 
-class TokenResponse(BaseModel):
-    """Bearer JWT response returned after login."""
+class LoginEmailDispatchStatus(BaseModel):
+    """Sanitized status of the login notification email dispatched on sign-in."""
 
+    status: str
+    sent: bool = False
+    recipient: str = ""
+    subject: str = ""
+    mode: str = "local_audit"
+    message: str = ""
+
+
+class TokenResponse(BaseModel):
+    email: str = ""
+    email_notification: Optional[LoginEmailDispatchStatus] = None
     access_token: str
     token_type: str = "bearer"
     role: EmployeeRole
+    assigned_role: str = ""
+    permissions: List[str] = Field(default_factory=list)
     tenant_id: str
     username: str
+    onboarding_status: str = "APPROVED"
+    tenant_status: str = "ACTIVE"
+    business_name: str = ""
+    logo_url: Optional[str] = None
+
+
+class SaasPlanOut(BaseModel):
+    """Public SaaS subscription tier metadata."""
+
+    code: str
+    name: str
+    tagline: str
+    price_label: str
+    billing_period: str = "monthly"
+    badge: str
+    available: bool
+    coming_soon: bool
+    highlighted: bool = False
+    features: List[str] = Field(default_factory=list)
+
+
+class SaasTenantOut(BaseModel):
+    """Sanitized SaaS workspace registration record with live seat utilization."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    slug: str
+    business_name: str
+    owner_name: str
+    contact_email: str
+    business_phone: Optional[str] = None
+    business_address: Optional[str] = None
+    industry: Optional[str] = None
+    logo_url: Optional[str] = None
+    plan_code: str = "core_full"
+    status: str = "PENDING_APPROVAL"
+    decision_note: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    approved_by: Optional[str] = None
+    created_at: datetime
+    seat_counts: Dict[str, int] = Field(default_factory=dict)
+    seat_limits: Dict[str, Optional[int]] = Field(default_factory=dict)
+    unlimited_seats: bool = False
+    total_users: int = 0
+    max_total_users: Optional[int] = None
+
+
+class SaasTenantDetailOut(SaasTenantOut):
+    """Detailed SaaS tenant record including sanitized tenant user accounts."""
+
+    users: List[EmployeeResponse] = Field(default_factory=list)
+    role_quotas: Dict[str, RoleSeatQuota] = Field(default_factory=dict)
+
+
+class SaasRegistrationDecisionRequest(BaseModel):
+    """Platform Admin lifecycle action payload (APPROVE / REJECT / DISABLE / SUSPEND / ENABLE / ACTIVATE)."""
+
+    decision: str = Field(min_length=4, max_length=24)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class SaasRegisterResponse(TokenResponse):
+    """Response returned upon self-service SaaS business registration."""
+
+    tenant: SaasTenantOut
 
 
 # ---------------------------------------------------------------------------
@@ -356,12 +541,18 @@ class SaleLineResponse(BaseModel):
 
 
 class SaleCreate(BaseModel):
-    """Request payload for executing a POS sale."""
+    """Request payload for executing a POS sale with full payment details."""
 
     tenant_id: str = "tenant_demo"
     cashier_id: Optional[int] = None
     discount_pct: float = Field(default=0.0, ge=0.0, le=100.0)
     lines: List[SaleLineCreate] = Field(min_length=1)
+    # Payment method: CASH | CARD | MOBILE | OTHER
+    payment_method: str = Field(default="CASH", max_length=16)
+    tender_amount: float = Field(default=0.0, ge=0.0)
+    card_last4: str = Field(default="", max_length=4)
+    bank_name: str = Field(default="", max_length=120)
+    transaction_ref: str = Field(default="", max_length=64)
 
 
 class SaleResponse(BaseModel):
@@ -377,7 +568,97 @@ class SaleResponse(BaseModel):
     discount_pct: float
     total_amount: float
     is_voided: bool
+    payment_method: str = "CASH"
+    tender_amount: float = 0.0
+    change_amount: float = 0.0
+    card_last4: str = ""
+    bank_name: str = ""
+    transaction_ref: str = ""
     lines: List[SaleLineResponse] = Field(default_factory=list)
+
+
+class SaleReceiptLineResponse(BaseModel):
+    """Enriched sale line item for DB-backed X-Printer thermal bill rendering."""
+
+    id: int
+    item_id: int
+    sku: str
+    item_name: str
+    quantity: int
+    unit_price: float
+    line_total: float
+
+
+class SaleReceiptResponse(BaseModel):
+    """Complete DB-backed thermal receipt / invoice payload for X-Printer printing."""
+
+    sale_id: int
+    invoice_number: str
+    tenant_id: str
+    transaction_type: str
+    sale_timestamp: datetime
+    printed_at: datetime
+    cashier_id: int
+    cashier_username: str
+    cashier_role: str
+    printed_by_username: str
+    printed_by_role: str
+    company_name: str
+    company_address: str
+    company_phone: str
+    company_email: str
+    subtotal: float
+    discount_pct: float
+    discount_amount: float
+    total_amount: float
+    is_voided: bool
+    payment_method: str = "CASH"
+    tender_amount: float = 0.0
+    change_amount: float = 0.0
+    card_last4: str = ""
+    bank_name: str = ""
+    transaction_ref: str = ""
+    lines: List[SaleReceiptLineResponse] = Field(default_factory=list)
+
+
+class PaginatedPosItemsResponse(BaseModel):
+    """Server-side paginated POS item catalog for 10,000+ SKU scale."""
+
+    items: List[ItemResponse | ItemCashierResponse] = Field(default_factory=list)
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    categories: List[str] = Field(default_factory=list)
+
+
+class SaleSummaryRow(BaseModel):
+    """Lightweight sale summary row for 100,000+ Saved DB Sales pagination."""
+
+    id: int
+    invoice_number: str
+    tenant_id: str
+    cashier_id: int
+    cashier_username: str
+    timestamp: datetime
+    subtotal: float
+    discount_pct: float
+    total_amount: float
+    is_voided: bool
+    payment_method: str = "CASH"
+    line_count: int
+    total_units: int
+
+
+class PaginatedPosSalesResponse(BaseModel):
+    """Server-side paginated & searchable DB sales list for 100,000+ bill scale."""
+
+    sales: List[SaleSummaryRow] = Field(default_factory=list)
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    next_cursor_id: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------
