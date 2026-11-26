@@ -7,9 +7,9 @@ from typing import Any, Callable, Optional
 
 import bcrypt
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
@@ -18,8 +18,18 @@ except ImportError:  # pragma: no cover
     from config import get_settings
 
 from .database import get_db
+from .email_service import (
+    is_valid_email,
+    read_login_email_logs,
+    send_login_notification_email,
+)
 from .models import Employee, EmployeeRole
-from .schemas import EmployeeResponse, LoginRequest, TokenResponse
+from .schemas import (
+    EmployeeResponse,
+    LoginEmailDispatchStatus,
+    LoginRequest,
+    TokenResponse,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -144,15 +154,62 @@ def can_view_cost(role: EmployeeRole) -> bool:
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> TokenResponse:
-    """Authenticate an employee by username/password and return a signed JWT."""
-    stmt = select(Employee).where(Employee.username == payload.username)
-    employee = (await db.execute(stmt)).scalar_one_or_none()
+async def login(
+    payload: LoginRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    """Authenticate an employee by username or email, verify optional tenant, and email login data."""
+    ident = (payload.username or "").strip()
+    if not ident or not payload.password:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"error_code": "INVALID_CREDENTIALS", "message": "Invalid username or password."},
+        )
+
+    ident_lower = ident.lower()
+    filters = [
+        or_(
+            func.lower(Employee.username) == ident_lower,
+            (Employee.email != "") & (func.lower(Employee.email) == ident_lower),
+        )
+    ]
+    if payload.tenant_id and payload.tenant_id.strip():
+        filters.append(Employee.tenant_id == payload.tenant_id.strip())
+
+    stmt = select(Employee).where(*filters).order_by(Employee.id.asc())
+    employee = (await db.execute(stmt)).scalars().first()
     if employee is None or not verify_password(payload.password, employee.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"error_code": "INVALID_CREDENTIALS", "message": "Invalid username or password."},
         )
+
+    settings = get_settings()
+    login_method = "Email + Password" if ("@" in ident and employee.email.lower() == ident_lower) else "Username + Password"
+
+    if employee.email and is_valid_email(employee.email):
+        recipient_email = employee.email
+    elif is_valid_email(ident):
+        recipient_email = ident
+    else:
+        recipient_email = f"{employee.username}@zentio-erp.io"
+
+    forwarded_for = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    ip_address = forwarded_for or (request.client.host if request.client else "unknown")
+    user_agent = request.headers.get("user-agent", "unknown")
+
+    email_result = await send_login_notification_email(
+        recipient_email=recipient_email,
+        username=employee.username,
+        role=employee.role.value,
+        tenant_id=employee.tenant_id,
+        login_method=login_method,
+        expires_minutes=settings.JWT_EXPIRE_MINUTES,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        settings=settings,
+    )
 
     token = create_access_token(employee)
     return TokenResponse(
@@ -161,6 +218,37 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> To
         role=employee.role,
         tenant_id=employee.tenant_id,
         username=employee.username,
+        email=recipient_email,
+        email_notification=LoginEmailDispatchStatus(**email_result),
+    )
+
+
+@router.get("/tenants")
+async def list_tenants(db: AsyncSession = Depends(get_db)) -> dict[str, list[str]]:
+    """Return available workspace tenant IDs for the sign-in portal selector."""
+    default_tenant = get_settings().DEFAULT_TENANT_ID
+    rows = (await db.execute(select(Employee.tenant_id).distinct().order_by(Employee.tenant_id.asc()))).scalars().all()
+    tenants = list(dict.fromkeys([default_tenant, *[str(t) for t in rows if t]]))
+    return {"tenants": tenants}
+
+
+@router.get("/login-emails")
+async def get_login_email_logs(
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: Employee = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    """Return sanitized login notification email records for the authenticated user (or tenant for Admin/Manager)."""
+    settings = get_settings()
+    username_filter = (
+        None
+        if current_user.role in (EmployeeRole.ADMIN, EmployeeRole.MANAGER)
+        else current_user.username
+    )
+    return read_login_email_logs(
+        log_path=settings.LOGIN_EMAIL_LOG_PATH,
+        tenant_id=current_user.tenant_id,
+        username=username_filter,
+        limit=limit,
     )
 
 

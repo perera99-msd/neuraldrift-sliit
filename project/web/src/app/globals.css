@@ -14,12 +14,51 @@
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
+  /* Quantities, SKUs, prices and metrics always align on tabular figures. */
+  table,
+  input[type="number"],
+  code,
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+
   button:focus-visible,
   input:focus-visible,
   select:focus-visible,
-  textarea:focus-visible {
+  textarea:focus-visible,
+  a:focus-visible {
     outline: 2px solid #4f46e5;
     outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .zx-card {
+    @apply rounded-xl border border-line bg-white shadow-card;
+  }
+
+  .zx-label {
+    @apply block text-xs font-semibold text-slate-600;
+  }
+
+  .zx-input {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none;
+  }
+
+  .zx-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-300;
+  }
+
+  .zx-btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .zx-th {
+    @apply px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500;
+  }
+
+  .zx-td {
+    @apply px-3 py-2.5 text-sm text-slate-700;
   }
 }
 
@@ -41,3 +80,37 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+.rail-scroll::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
+/* Sliding marquee text on row/cell hover */
+.marquee-container {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  position: relative;
+}
+
+.marquee-content {
+  display: inline-block;
+  white-space: nowrap;
+  transition: transform 0.2s ease-out;
+}
+
+.group:hover .marquee-content,
+.marquee-container:hover .marquee-content {
+  animation: marquee-slide 5s ease-in-out infinite alternate;
+}
+
+@keyframes marquee-slide {
+  0%, 25% {
+    transform: translateX(0%);
+  }
+  75%, 100% {
+    transform: translateX(min(0px, calc(100% - 100% - 80px)));
+  }
+}
+
