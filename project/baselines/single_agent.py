@@ -15,12 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
-    from project.agents.llm_client import (
-        LLMCallError,
-        LLMClient,
-        _emit_runtime_log,
-        resolve_runtime_llm_client,
-    )
+    from project.agents.llm_client import LLMCallError, LLMClient
     from project.agents.trace_logger import TraceLogger, get_trace_logger
     from project.config import get_settings
     from project.erp.models import (
@@ -1057,8 +1052,7 @@ class SingleAgentBaseline:
         start_time = time.perf_counter()
         settings = get_settings()
         db_session = session or db
-        raw_llm = llm_client if llm_client is not None else self.llm_client
-        active_llm = resolve_runtime_llm_client(raw_llm, settings=settings)
+        active_llm = llm_client if llm_client is not None else self.llm_client
 
         state, prompt, initial_action = self._normalize_input(
             task_or_state,
@@ -1088,10 +1082,6 @@ class SingleAgentBaseline:
         cost_usd = 0.0
         steps_taken = 0
         model_used = "rule_fallback"
-        active_key_slot = "none"
-        llm_provider = "rule_fallback"
-        llm_model = "deterministic-rules"
-        failover_attempts: list[dict[str, Any]] = []
 
         final_answer = ""
         root_cause_code: Optional[str] = None
@@ -1161,11 +1151,7 @@ class SingleAgentBaseline:
                         tokens_in += resp.prompt_tokens
                         tokens_out += resp.completion_tokens
                         cost_usd += resp.cost_usd
-                        model_used = resp.model or getattr(active_llm, "model", "llm")
-                        active_key_slot = getattr(resp, "active_key_slot", "key_1") or "key_1"
-                        llm_provider = getattr(resp, "llm_provider", "openai") or "openai"
-                        llm_model = getattr(resp, "llm_model", model_used) or model_used
-                        failover_attempts = list(getattr(resp, "failover_attempts", []) or [])
+                        model_used = resp.model or active_llm.model
 
                         if not resp.tool_calls:
                             final_answer = _sanitize_obj(resp.content or "").strip()
@@ -1243,16 +1229,9 @@ class SingleAgentBaseline:
                 except (LLMCallError, asyncio.TimeoutError) as exc:
                     fallback_used = True
                     error_text = getattr(exc, "last_error", None) or f"{type(exc).__name__}: {exc}"
-                    failover_attempts = list(getattr(exc, "failover_attempts", []) or [])
-                    active_key_slot = "none"
-                    llm_provider = "rule_fallback"
-                    llm_model = "deterministic-rules"
                 except Exception as exc:  # noqa: BLE001
                     fallback_used = True
                     error_text = f"{type(exc).__name__}: {exc}"
-                    active_key_slot = "none"
-                    llm_provider = "rule_fallback"
-                    llm_model = "deterministic-rules"
             else:
                 fallback_used = True
 
@@ -1334,10 +1313,6 @@ class SingleAgentBaseline:
             evidence=trace_evidence,
             confidence=confidence,
             requires_approval=requires_approval,
-            active_key_slot=active_key_slot,
-            llm_provider=llm_provider,
-            llm_model=llm_model,
-            failover_attempts=failover_attempts,
         )
         state.messages.append(msg)
         state.current_agent = "single_agent"
@@ -1357,21 +1332,12 @@ class SingleAgentBaseline:
             msg,
             action_or_tool=",".join(_dedupe_str_list(t["name"] for t in tool_calls)) or root_cause_code or "single_agent",
             model=model_used if not fallback_used else "rule_fallback",
-            active_key_slot=active_key_slot,
-            llm_provider=llm_provider,
-            llm_model=llm_model,
-            failover_attempts=failover_attempts,
             prompt_tokens=tokens_in,
             completion_tokens=tokens_out,
             cost_usd=cost_usd,
             latency_ms=latency_ms,
             fallback_used=fallback_used,
             error=error_text,
-        )
-        _emit_runtime_log(
-            f"[AGENT RUN] case_id={active_case_id} agent=single_agent intent={msg.intent.value} "
-            f"slot={active_key_slot} api_provider={llm_provider} model={llm_model} "
-            f"fallback_used={fallback_used} latency_ms={latency_ms:.2f}"
         )
 
         return {
@@ -1396,10 +1362,6 @@ class SingleAgentBaseline:
             "proposed_actions": proposed_actions,
             "approval_ids": approval_ids,
             "fallback_used": fallback_used,
-            "active_key_slot": active_key_slot,
-            "llm_provider": llm_provider,
-            "llm_model": llm_model,
-            "failover_attempts": failover_attempts,
             "error": error_text,
             "steps_taken": steps_taken,
             "model": model_used if not fallback_used else "rule_fallback",
