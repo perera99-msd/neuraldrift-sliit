@@ -15,6 +15,7 @@ try:
     from project.agents.state import GraphState
     from project.agents.trace_logger import TraceLogger, get_trace_logger
     from project.config import get_settings
+    from project.erp.email_service import get_colombo_now
     from project.erp.models import (
         Employee,
         EmployeeRole,
@@ -31,6 +32,7 @@ except ImportError:  # pragma: no cover
     from agents.state import GraphState
     from agents.trace_logger import TraceLogger, get_trace_logger
     from config import get_settings
+    from erp.email_service import get_colombo_now
     from erp.models import (
         Employee,
         EmployeeRole,
@@ -175,6 +177,11 @@ class POSAgent:
                     ],
                     "discount_pct": float(raw_req.get("discount_pct") or 0.0),
                     "cashier_id": raw_req.get("cashier_id") or shared_context.get("actor_id"),
+                    "payment_method": str(raw_req.get("payment_method") or "CASH").upper()[:16],
+                    "tender_amount": float(raw_req.get("tender_amount") or 0.0),
+                    "card_last4": str(raw_req.get("card_last4") or "")[:4],
+                    "bank_name": str(raw_req.get("bank_name") or "")[:120],
+                    "transaction_ref": str(raw_req.get("transaction_ref") or "")[:64],
                 }
 
         sku_match = _SKU_RE.search(query)
@@ -404,14 +411,24 @@ class POSAgent:
         cashier_id = await self._resolve_cashier_id(session, tenant_id, sale_req.get("cashier_id"))
         subtotal = round(sum(safe["sale_price"] * qty for _it, safe, qty, _s in resolved_items), 2)
         total_amount = round(subtotal * (1.0 - discount_pct / 100.0), 2)
+        pm_method = str(sale_req.get("payment_method") or "CASH").upper()[:16]
+        tender_amt = round(float(sale_req.get("tender_amount") or 0.0), 2)
+        change_amt = max(0.0, round(tender_amt - total_amount, 2)) if (pm_method == "CASH" and tender_amt > 0) else 0.0
 
         sale = Sale(
             tenant_id=tenant_id,
             cashier_id=cashier_id,
+            timestamp=get_colombo_now(),
             subtotal=subtotal,
             discount_pct=discount_pct,
             total_amount=total_amount,
             is_voided=False,
+            payment_method=pm_method,
+            tender_amount=tender_amt,
+            change_amount=change_amt,
+            card_last4=str(sale_req.get("card_last4") or "")[:4],
+            bank_name=str(sale_req.get("bank_name") or "")[:120],
+            transaction_ref=str(sale_req.get("transaction_ref") or "")[:64],
         )
         session.add(sale)
         await session.flush()
