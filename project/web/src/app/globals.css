@@ -4,6 +4,7 @@
 
 @layer base {
   html {
+    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -34,7 +35,7 @@
 
 @layer components {
   .zx-card {
-    @apply rounded-xl border border-line bg-white shadow-card;
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)];
   }
 
   .zx-label {
@@ -42,23 +43,31 @@
   }
 
   .zx-input {
-    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none;
+    @apply w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition focus:border-brand focus:outline-none focus:ring-4 focus:ring-indigo-500/10;
   }
 
   .zx-btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-300;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-[0_8px_18px_-6px_rgba(79,70,229,0.55)] transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none;
   }
 
   .zx-btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .zx-th {
-    @apply px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500;
+    @apply px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500;
   }
 
   .zx-td {
-    @apply px-3 py-2.5 text-sm text-slate-700;
+    @apply px-3.5 py-3 text-sm text-slate-700;
+  }
+
+  .zx-glass {
+    @apply border border-white/85 bg-white/75 backdrop-blur-xl shadow-[0_8px_30px_rgb(15,23,42,0.06)];
+  }
+
+  .zx-glass-strong {
+    @apply border border-white/90 bg-white/85 backdrop-blur-2xl shadow-[0_20px_60px_rgb(15,23,42,0.08)];
   }
 }
 
@@ -82,7 +91,7 @@
 }
 
 .rail-scroll::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #cbd5e1;
 }
 
 /* Sliding marquee text on row/cell hover */
@@ -111,6 +120,32 @@
   }
   75%, 100% {
     transform: translateX(min(0px, calc(100% - 100% - 80px)));
+  }
+}
+
+/* Smooth ambient ticker strip for SaaS landing page capability pills */
+@keyframes zx-ticker-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.zx-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: zx-ticker-scroll 46s linear infinite;
+}
+
+.zx-ticker-track:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zx-ticker-track {
+    animation: none;
   }
 }
 

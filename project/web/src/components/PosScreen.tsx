@@ -41,7 +41,6 @@ import {
   ShoppingBag,
   Smartphone,
   Trash2,
-  Wifi,
   X,
   Zap,
 } from "lucide-react";
@@ -1000,25 +999,11 @@ export function PosScreen({
               ) : null}
             </div>
           </div>
-          <span
-            className={`ml-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ${
-              isOnline ? "bg-teal-50 text-teal-700 ring-teal-100" : "bg-amber-50 text-amber-700 ring-amber-200"
-            }`}
-          >
-            {isOnline ? (
-              <>
-                <span className="relative flex h-2 w-2">
-                  <span className="absolute h-full w-full animate-ping rounded-full bg-teal-500 opacity-60" />
-                  <span className="relative h-2 w-2 rounded-full bg-teal-500" />
-                </span>
-                <Wifi className="h-3 w-3" /> Online
-              </>
-            ) : (
-              <>
-                <CloudOff className="h-3 w-3" /> Offline mode
-              </>
-            )}
-          </span>
+          {!isOnline ? (
+            <span className="ml-2 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-200">
+              <CloudOff className="h-3 w-3" /> Offline mode
+            </span>
+          ) : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
