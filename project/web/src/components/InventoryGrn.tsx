@@ -14,6 +14,7 @@ import { ERPItem, PurchaseOrderRow, Role } from "@/types/erp";
 import { canRoleViewCost } from "@/lib/demoData";
 import { createGrn, fetchPurchaseOrders, fetchStockItems } from "@/lib/api";
 import { stockStatus } from "@/components/DashboardOverview";
+import { formatCurrency } from "@/lib/format";
 
 interface InventoryGrnProps {
   role: Role;
@@ -213,10 +214,10 @@ export function InventoryGrn({
                     <td className="zx-td text-right tabular-nums font-semibold">{it.stock_qty}</td>
                     <td className="zx-td text-right tabular-nums text-slate-500">{it.reorder_point}</td>
                     <td className="zx-td text-right tabular-nums text-slate-500">{it.safety_stock}</td>
-                    <td className="zx-td text-right tabular-nums">${it.sale_price.toFixed(2)}</td>
+                    <td className="zx-td text-right tabular-nums">{formatCurrency(it.sale_price)}</td>
                     {showCost ? (
                       <td className="zx-td text-right tabular-nums">
-                        {it.unit_cost !== undefined ? `$${it.unit_cost.toFixed(2)}` : "—"}
+                        {it.unit_cost !== undefined ? formatCurrency(it.unit_cost) : "—"}
                       </td>
                     ) : null}
                     <td className="zx-td">
