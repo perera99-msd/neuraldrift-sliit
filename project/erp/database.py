@@ -38,7 +38,7 @@ class DatabaseConnectionFailedError(RuntimeError):
 
 
 class Base(DeclarativeBase):
-    """Shared declarative base for all 16 core Zentio ERP ORM models."""
+    """Shared declarative base for all 18 core Zentio ERP ORM models."""
 
 
 def _enable_sqlite_foreign_keys(dbapi_connection: object, _connection_record: object) -> None:
@@ -255,6 +255,13 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                     await conn.execute(
                         text(f"ALTER TABLE suppliers ADD COLUMN {col_name} {col_def}")
                     )
+            # Migrate extra_prices_json on items (SQLite)
+            item_cols_res = await conn.execute(text("PRAGMA table_info(items)"))
+            item_col_names = {str(row[1]).lower() for row in item_cols_res.fetchall()}
+            if "extra_prices_json" not in item_col_names:
+                await conn.execute(
+                    text("ALTER TABLE items ADD COLUMN extra_prices_json TEXT NOT NULL DEFAULT '[]'")
+                )
         elif dialect_name.startswith("postgres"):
             await conn.execute(
                 text(
@@ -325,6 +332,9 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                 await conn.execute(
                     text(f"ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
                 )
+            await conn.execute(
+                text("ALTER TABLE items ADD COLUMN IF NOT EXISTS extra_prices_json JSON NOT NULL DEFAULT '[]'")
+            )
 
 
 async def dispose_engine(target_engine: AsyncEngine | None = None) -> None:

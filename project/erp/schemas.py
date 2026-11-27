@@ -331,6 +331,13 @@ class SupplierResponse(SupplierBase):
 # ---------------------------------------------------------------------------
 
 
+class ItemPriceTier(BaseModel):
+    """Named alternate selling price tier for an item (e.g., Wholesale, VIP)."""
+
+    label: str = Field(min_length=1, max_length=60)
+    price: float = Field(ge=0.0)
+
+
 class ItemBase(BaseModel):
     """Shared inventory item attributes."""
 
@@ -340,6 +347,7 @@ class ItemBase(BaseModel):
     category: str = Field(min_length=1, max_length=120)
     unit_cost: float = Field(ge=0.0)
     sale_price: float = Field(ge=0.0)
+    extra_prices_json: List[ItemPriceTier] = Field(default_factory=list)
     stock_qty: int = Field(default=0, ge=0)
     reorder_point: int = Field(default=10, ge=0)
     safety_stock: int = Field(default=5, ge=0)
@@ -352,10 +360,12 @@ class ItemCreate(ItemBase):
 class ItemUpdate(BaseModel):
     """Partial update fields for an inventory item."""
 
+    sku: Optional[str] = Field(default=None, min_length=1, max_length=64)
     name: Optional[str] = Field(default=None, min_length=1, max_length=200)
     category: Optional[str] = Field(default=None, min_length=1, max_length=120)
     unit_cost: Optional[float] = Field(default=None, ge=0.0)
     sale_price: Optional[float] = Field(default=None, ge=0.0)
+    extra_prices_json: Optional[List[ItemPriceTier]] = None
     stock_qty: Optional[int] = Field(default=None, ge=0)
     reorder_point: Optional[int] = Field(default=None, ge=0)
     safety_stock: Optional[int] = Field(default=None, ge=0)
@@ -380,6 +390,7 @@ class ItemCashierResponse(BaseModel):
     name: str
     category: str
     sale_price: float
+    extra_prices_json: List[ItemPriceTier] = Field(default_factory=list)
     stock_qty: int
     reorder_point: int
     safety_stock: int
@@ -576,6 +587,8 @@ class GRNLineCreate(BaseModel):
     received_qty: int = Field(ge=0)
     accepted_qty: Optional[int] = Field(default=None, ge=0)
     rejected_qty: int = Field(default=0, ge=0)
+    sale_price: Optional[float] = Field(default=None, ge=0.0)
+    extra_prices_json: Optional[List[ItemPriceTier]] = None
 
 
 class GRNLineResponse(BaseModel):
@@ -602,6 +615,28 @@ class GRNCreate(BaseModel):
     lines: List[GRNLineCreate] = Field(min_length=1)
 
 
+class QuickGRNLineCreate(BaseModel):
+    """Line item for manual/quick GRN (supports existing or brand-new items)."""
+
+    item_id: Optional[int] = None
+    received_qty: int = Field(gt=0)
+    rejected_qty: int = Field(default=0, ge=0)
+    unit_price: float = Field(default=0.0, ge=0.0)
+    sale_price: Optional[float] = Field(default=None, ge=0.0)
+    extra_prices_json: Optional[List[ItemPriceTier]] = None
+    new_item_sku: Optional[str] = None
+    new_item_name: Optional[str] = None
+    new_item_category: Optional[str] = None
+
+
+class QuickGRNCreate(BaseModel):
+    """Manual/Quick GRN without a pre-existing PO (auto-generates linked PO + GRN)."""
+
+    supplier_id: int
+    notes: Optional[str] = None
+    lines: List[QuickGRNLineCreate] = Field(min_length=1)
+
+
 class GRNResponse(BaseModel):
     """Goods Received Note response with calculated variance and lines."""
 
@@ -610,11 +645,66 @@ class GRNResponse(BaseModel):
     id: int
     tenant_id: str
     po_id: int
+    po_number: Optional[str] = None
+    supplier_name: str = ""
     received_by: int
     received_at: datetime
     variance_pct: float
     notes: Optional[str] = None
     lines: List[GRNLineResponse] = Field(default_factory=list)
+
+
+class ReturnNoteLineCreate(BaseModel):
+    """Line item for a Quality Check Failure & Return Note."""
+
+    item_id: int
+    returned_qty: int = Field(gt=0)
+    reasons: List[str] = Field(default_factory=list)
+
+
+class ReturnNoteCreate(BaseModel):
+    """Create a supplier-wise Quality Check Return Note, reducing stock and updating GRN."""
+
+    supplier_id: int
+    grn_id: Optional[int] = None
+    reasons: List[str] = Field(default_factory=list)
+    notes: str = ""
+    lines: List[ReturnNoteLineCreate] = Field(min_length=1)
+
+
+class ReturnNoteLineResponse(BaseModel):
+    """Persisted Return Note line item."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    return_note_id: int
+    item_id: int
+    returned_qty: int
+    unit_cost: float
+    reasons_json: List[str] = Field(default_factory=list)
+
+
+class ReturnNoteResponse(BaseModel):
+    """Persisted supplier-wise Return Note with line items."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    return_number: str
+    supplier_id: int
+    supplier_name: str = ""
+    grn_id: Optional[int] = None
+    po_id: Optional[int] = None
+    po_number: Optional[str] = None
+    reasons_json: List[str] = Field(default_factory=list)
+    notes: str = ""
+    total_returned_qty: int
+    created_by: Optional[int] = None
+    created_at: datetime
+    lines: List[ReturnNoteLineResponse] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
