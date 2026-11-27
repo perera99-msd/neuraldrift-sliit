@@ -337,7 +337,7 @@ class Settings(BaseSettings):
     COMPANY_NAME: str = "Zentio ERP Retail Solutions"
     COMPANY_ADDRESS: str = "No. 42, Innovation Way, Colombo 03, Sri Lanka"
     COMPANY_PHONE: str = "+94 11 234 5678"
-    COMPANY_EMAIL: str = "billing@zentio-erp.io"
+    COMPANY_EMAIL: str = "zentioerp@gmail.com"
 
     # Email / SMTP Login Notification Settings
     SMTP_HOST: str = ""

@@ -72,6 +72,7 @@ export default function ZentioWorkspacePage() {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotMode, setCopilotMode] = useState<"docked" | "popout">("docked");
   const [copilotExpanded, setCopilotExpanded] = useState(false);
+  const [posFullView, setPosFullView] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt | null>(null);
   const [lastLlm, setLastLlm] = useState<LlmMeta | null>(null);
 
@@ -405,11 +406,13 @@ export default function ZentioWorkspacePage() {
     health?.runtime?.default_tenant_id || health?.default_tenant_id || DEFAULT_TENANT_ID;
   const isPlatformAdmin = session.role === "Admin" && session.tenantId === defaultTenantId;
 
+  const isPosFullscreen = activeTab === "pos" && posFullView;
+
   const pendingApprovalCount = approvals.filter((a) => a.status === "PENDING").length;
   const demoMode = Boolean(health?.runtime?.demo_mode);
-  const leftPad = collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]";
+  const leftPad = isPosFullscreen ? "" : collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]";
   const rightPad =
-    copilotOpen && copilotMode === "docked"
+    copilotOpen && copilotMode === "docked" && !isPosFullscreen
       ? copilotExpanded
         ? "xl:pr-[680px]"
         : "xl:pr-[420px]"
@@ -421,40 +424,44 @@ export default function ZentioWorkspacePage() {
 
   return (
     <div className="min-h-screen bg-canvas">
-      <SidebarNav
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        collapsed={collapsed}
-        onToggleCollapse={() => setCollapsed((v) => !v)}
-        mobileOpen={mobileNav}
-        onMobileClose={() => setMobileNav(false)}
-        pendingApprovalCount={pendingApprovalCount}
-        pendingSaasCount={pendingSaasCount}
-        isPlatformAdmin={isPlatformAdmin}
-        session={session}
-        isOnboardingLocked={isOnboardingLocked}
-        onSignOut={handleSignOut}
-      />
+      {!isPosFullscreen && (
+        <SidebarNav
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((v) => !v)}
+          mobileOpen={mobileNav}
+          onMobileClose={() => setMobileNav(false)}
+          pendingApprovalCount={pendingApprovalCount}
+          pendingSaasCount={pendingSaasCount}
+          isPlatformAdmin={isPlatformAdmin}
+          session={session}
+          isOnboardingLocked={isOnboardingLocked}
+          onSignOut={handleSignOut}
+        />
+      )}
 
       <div className={`min-h-screen transition-[padding] duration-200 ${leftPad} ${rightPad}`}>
-        <TopHeader
-          activeTab={activeTab}
-          tenantId={session.tenantId}
-          workspaceName={workspaceName}
-          health={health}
-          lastLlm={lastLlm}
-          activeRole={session.role}
-          canSwitchRole={(demoMode || !session.online) && session.tenantId === defaultTenantId}
-          onSwitchRole={(r) => void handleSwitchRole(r)}
-          roleSwitching={roleSwitching}
-          isOnline={session.online}
-          isOnboardingLocked={isOnboardingLocked}
-          copilotOpen={copilotOpen}
-          onToggleCopilot={() => setCopilotOpen((v) => !v)}
-          onOpenMobileNav={() => setMobileNav(true)}
-        />
+        {!isPosFullscreen && (
+          <TopHeader
+            activeTab={activeTab}
+            tenantId={session.tenantId}
+            workspaceName={workspaceName}
+            health={health}
+            lastLlm={lastLlm}
+            activeRole={session.role}
+            canSwitchRole={(demoMode || !session.online) && session.tenantId === defaultTenantId}
+            onSwitchRole={(r) => void handleSwitchRole(r)}
+            roleSwitching={roleSwitching}
+            isOnline={session.online}
+            isOnboardingLocked={isOnboardingLocked}
+            copilotOpen={copilotOpen}
+            onToggleCopilot={() => setCopilotOpen((v) => !v)}
+            onOpenMobileNav={() => setMobileNav(true)}
+          />
+        )}
 
-        <main className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6">
+        <main className={isPosFullscreen ? "mx-auto w-full max-w-none px-3 py-3" : "mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6"}>
           {isOnboardingLocked ? (
             <div
               role="status"
@@ -562,6 +569,8 @@ export default function ZentioWorkspacePage() {
               onLowStockTriggered={handleLowStockTriggered}
               onWorkflowCompleted={handleWorkflowCompleted}
               onOpenApprovals={() => setActiveTab("approvals")}
+              isFullView={posFullView}
+              onToggleFullView={() => setPosFullView((v) => !v)}
             />
           )}
 
@@ -583,6 +592,10 @@ export default function ZentioWorkspacePage() {
               token={session.token}
               isOnline={session.online}
               isOnboardingLocked={isOnboardingLocked}
+              tenantId={session.tenantId}
+              username={session.username}
+              businessName={session.business_name}
+              items={items}
               approvals={approvals}
               onApprovalsChange={setApprovals}
               onRefreshAll={handleWorkflowCompleted}

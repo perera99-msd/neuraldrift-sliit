@@ -36,6 +36,11 @@ Relationships: referenced by `goods_received_notes.received_by`, `stock_movement
 
 - `id`, `tenant_id`.
 - `name`: supplier name.
+- `contact_person`: primary vendor contact person name.
+- `address`: vendor street/billing address.
+- `email`: vendor email address.
+- `phone`: vendor mobile/contact number.
+- `landline`: optional vendor landline number.
 - `avg_lead_time_days`: average days between ordering and delivery.
 - `reliability_score`: a number from 0.0 (unreliable) to 1.0 (fully reliable).
 
@@ -179,6 +184,31 @@ Multi-tenant SaaS business workspace registrations, subscription plans, branding
 - `approved_by`: username of the Platform Admin who decided the registration.
 - `created_at`: UTC timestamp when the business registered.
 
+## Table: po_draft_backups
+
+Temporary 30-second auto-saved purchase order draft backups isolated from `purchase_orders`.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `employee_id`: foreign key to `employees.id`.
+- `editing_po_id`: optional ID of an existing PO being edited.
+- `po_number_preview`: previewed PO number at the time of backup.
+- `supplier_id`: selected supplier ID.
+- `expected_date`: optional expected delivery date.
+- `notes`: draft notes.
+- `lines_json`: JSON array of draft line items.
+- `updated_at`: UTC timestamp of the last auto-backup.
+
+## Table: categories
+
+Product category master table used for inventory classification and new-item PO entry.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `name`: unique category name within the tenant.
+- `description`: optional category description.
+- `created_at`: UTC timestamp when the category was created.
+
 ## Relationship Summary
 
 - `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.
@@ -192,7 +222,7 @@ Multi-tenant SaaS business workspace registrations, subscription plans, branding
 | Field | Allowed values |
 |:--|:--|
 | `employees.role` | `Cashier`, `Storekeeper`, `Purchasing_Officer`, `Manager`, `Admin` |
-| `purchase_orders.status` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PARTIALLY_RECEIVED`, `RECEIVED`, `CLOSED` |
+| `purchase_orders.status` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PARTIALLY_RECEIVED`, `RECEIVED`, `CLOSED`, `CANCELLED` |
 | `stock_movements.movement_type` | `SALE`, `GRN`, `ADJUSTMENT`, `RETURN` |
 | `agent_cases.status` | `ACTIVE`, `PENDING_HUMAN`, `COMPLETED`, `FAILED` |
 | `approvals.status` | `PENDING`, `APPROVED`, `REJECTED` |
