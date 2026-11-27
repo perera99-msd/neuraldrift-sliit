@@ -10,9 +10,10 @@ import {
   ShieldAlert,
   XCircle,
 } from "lucide-react";
-import { ApprovalItem, Role } from "@/types/erp";
+import { ApprovalItem, ERPItem, Role } from "@/types/erp";
 import { decideApproval, fetchApprovals, resumeAgentCase } from "@/lib/api";
 import { RoleBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
+import { PurchaseOrderWorkspace } from "@/components/PurchaseOrderWorkspace";
 import { formatCurrency } from "@/lib/format";
 
 interface ApprovalQueueProps {
@@ -20,6 +21,10 @@ interface ApprovalQueueProps {
   token: string | null;
   isOnline: boolean;
   isOnboardingLocked?: boolean;
+  tenantId?: string;
+  username?: string;
+  businessName?: string;
+  items?: ERPItem[];
   approvals: ApprovalItem[];
   onApprovalsChange: (next: ApprovalItem[]) => void;
   onRefreshAll?: () => Promise<void> | void;
@@ -61,10 +66,15 @@ export function ApprovalQueue({
   token,
   isOnline,
   isOnboardingLocked = false,
+  tenantId = "tenant_demo",
+  username = "user",
+  businessName,
+  items = [],
   approvals,
   onApprovalsChange,
   onRefreshAll,
 }: ApprovalQueueProps) {
+  const [sectionTab, setSectionTab] = useState<"po" | "approvals">("po");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL");
   const [expandedId, setExpandedId] = useState<string | null>(approvals[0]?.approval_id || null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -162,8 +172,68 @@ export function ApprovalQueue({
     });
   };
 
+  const pendingCount = useMemo(
+    () => approvals.filter((a) => a.status === "PENDING").length,
+    [approvals]
+  );
+
   return (
     <div className="space-y-4">
+      {/* Top Section Switcher: Purchase Orders vs Human-in-the-Loop Approvals */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSectionTab("po")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              sectionTab === "po"
+                ? "bg-slate-900 text-white shadow-sm"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            Purchase Orders (Create, Edit, Search &amp; A4 Print)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab("approvals")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              sectionTab === "approvals"
+                ? "bg-slate-900 text-white shadow-sm"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            Approval Queue
+            <span
+              className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                pendingCount > 0
+                  ? "bg-amber-500 text-white"
+                  : sectionTab === "approvals"
+                  ? "bg-white/20 text-white"
+                  : "bg-slate-200 text-slate-700"
+              }`}
+            >
+              {pendingCount}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {sectionTab === "po" && (
+        <PurchaseOrderWorkspace
+          activeRole={activeRole}
+          token={token}
+          isOnline={isOnline}
+          isOnboardingLocked={isOnboardingLocked}
+          tenantId={tenantId}
+          username={username}
+          businessName={businessName}
+          items={items}
+          onRefreshAll={onRefreshAll}
+        />
+      )}
+
+      {sectionTab === "approvals" && (
+        <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Human-in-the-Loop Approval Queue</h2>
@@ -390,6 +460,8 @@ export function ApprovalQueue({
               </div>
             );
           })}
+        </div>
+      )}
         </div>
       )}
     </div>

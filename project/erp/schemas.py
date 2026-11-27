@@ -390,15 +390,100 @@ class ItemCashierResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class POLineCreate(BaseModel):
-    """Line item payload when creating a purchase order."""
+class SupplierCreate(BaseModel):
+    """Create a new supplier with full contact details."""
 
-    item_id: int
+    name: str = Field(min_length=1, max_length=200)
+    contact_person: str = Field(default="", max_length=160)
+    address: str = Field(default="", max_length=255)
+    email: str = Field(default="", max_length=200)
+    phone: str = Field(default="", max_length=64)
+    landline: str = Field(default="", max_length=64)
+    avg_lead_time_days: float = Field(default=3.0, ge=0.0)
+    reliability_score: float = Field(default=0.95, ge=0.0, le=1.0)
+
+
+class SupplierUpdate(BaseModel):
+    """Update an existing supplier's contact details."""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    contact_person: Optional[str] = Field(default=None, max_length=160)
+    address: Optional[str] = Field(default=None, max_length=255)
+    email: Optional[str] = Field(default=None, max_length=200)
+    phone: Optional[str] = Field(default=None, max_length=64)
+    landline: Optional[str] = Field(default=None, max_length=64)
+    avg_lead_time_days: Optional[float] = Field(default=None, ge=0.0)
+    reliability_score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+
+class SupplierOut(BaseModel):
+    """Supplier summary for PO creation and management."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    name: str
+    contact_person: str = ""
+    address: str = ""
+    email: str = ""
+    phone: str = ""
+    landline: str = ""
+    avg_lead_time_days: float = 3.0
+    reliability_score: float = 0.95
+
+
+class CategoryCreate(BaseModel):
+    """Create a new item category."""
+
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=255)
+
+
+class CategoryUpdate(BaseModel):
+    """Update an existing item category."""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=255)
+
+
+class CategoryOut(BaseModel):
+    """Persisted item category."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    name: str
+    description: str = ""
+    created_at: datetime
+
+
+class CompanyHeaderInfo(BaseModel):
+    """Logged-in company / tenant branding for A4 PO print documents."""
+
+    tenant_id: str
+    business_name: str
+    owner_name: str = ""
+    contact_email: str = ""
+    business_phone: str = ""
+    business_address: str = ""
+    logo_url: Optional[str] = None
+
+
+class POLineCreate(BaseModel):
+    """Line item payload when creating/updating a purchase order (existing or new item)."""
+
+    item_id: Optional[int] = None
     ordered_qty: int = Field(gt=0)
     unit_price: float = Field(ge=0.0)
+    new_item_sku: Optional[str] = None
+    new_item_name: Optional[str] = None
+    new_item_category: Optional[str] = None
+    new_item_sale_price: Optional[float] = Field(default=None, ge=0.0)
 
 
-class POLineResponse(POLineCreate):
+class POLineResponse(BaseModel):
     """Persisted purchase order line item."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -406,6 +491,31 @@ class POLineResponse(POLineCreate):
     id: int
     tenant_id: str
     po_id: int
+    item_id: int
+    ordered_qty: int
+    unit_price: float = Field(ge=0.0)
+
+
+class PODraftBackupPayload(BaseModel):
+    """Payload for 30-second auto-backup of an unsaved PO form draft."""
+
+    editing_po_id: Optional[int] = None
+    po_number_preview: str = ""
+    supplier_id: Optional[int] = None
+    expected_date: Optional[str] = None
+    notes: str = ""
+    lines: List[dict] = Field(default_factory=list)
+
+
+class PODraftBackupResponse(PODraftBackupPayload):
+    """Persisted PO draft backup returned to restore an interrupted session."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    employee_id: int
+    updated_at: datetime
 
 
 class PurchaseOrderCreate(BaseModel):
@@ -414,7 +524,20 @@ class PurchaseOrderCreate(BaseModel):
     tenant_id: str = "tenant_demo"
     supplier_id: int
     status: PurchaseOrderStatus = PurchaseOrderStatus.DRAFT
+    po_number: Optional[str] = None
+    notes: str = ""
+    expected_date: Optional[str] = None
     lines: List[POLineCreate] = Field(min_length=1)
+
+
+class PurchaseOrderUpdate(BaseModel):
+    """Request payload for editing an existing purchase order."""
+
+    supplier_id: Optional[int] = None
+    status: Optional[PurchaseOrderStatus] = None
+    notes: Optional[str] = None
+    expected_date: Optional[str] = None
+    lines: Optional[List[POLineCreate]] = None
 
 
 class PurchaseOrderStatusUpdate(BaseModel):
@@ -430,8 +553,13 @@ class PurchaseOrderResponse(BaseModel):
 
     id: int
     tenant_id: str
+    po_number: Optional[str] = None
     supplier_id: int
+    supplier_name: str = ""
     status: PurchaseOrderStatus
+    notes: str = ""
+    expected_date: Optional[str] = None
+    created_by: Optional[int] = None
     created_at: datetime
     lines: List[POLineResponse] = Field(default_factory=list)
 
@@ -763,8 +891,13 @@ class PurchaseOrderStorekeeperResponse(BaseModel):
 
     id: int
     tenant_id: str
+    po_number: Optional[str] = None
     supplier_id: int
+    supplier_name: str = ""
     status: PurchaseOrderStatus
+    notes: str = ""
+    expected_date: Optional[str] = None
+    created_by: Optional[int] = None
     created_at: datetime
     lines: List[POLineStorekeeperResponse] = Field(default_factory=list)
 
