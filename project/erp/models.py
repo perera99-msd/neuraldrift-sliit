@@ -57,6 +57,7 @@ class PurchaseOrderStatus(str, Enum):
     PARTIALLY_RECEIVED = "PARTIALLY_RECEIVED"
     RECEIVED = "RECEIVED"
     CLOSED = "CLOSED"
+    CANCELLED = "CANCELLED"
 
 
 class MovementType(str, Enum):
@@ -139,6 +140,11 @@ class Supplier(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
     name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    contact_person: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    address: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    email: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    phone: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    landline: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     avg_lead_time_days: Mapped[float] = mapped_column(Float, nullable=False, default=3.0)
     reliability_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.95)
 
@@ -171,9 +177,13 @@ class PurchaseOrder(Base):
     """Supplier purchase order headers."""
 
     __tablename__ = "purchase_orders"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "po_number", name="uq_po_tenant_number"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    po_number: Mapped[Optional[str]] = mapped_column(String(48), nullable=True, index=True)
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), nullable=False, index=True)
     status: Mapped[PurchaseOrderStatus] = mapped_column(
         _enum_type(PurchaseOrderStatus),
@@ -181,6 +191,9 @@ class PurchaseOrder(Base):
         default=PurchaseOrderStatus.DRAFT,
         index=True,
     )
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    expected_date: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
     supplier: Mapped["Supplier"] = relationship(back_populates="purchase_orders")
@@ -427,4 +440,39 @@ class SaasTenant(Base):
     decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class PODraftBackup(Base):
+    """Temporary 30-second auto-saved PO draft backups isolated from main purchase_orders."""
+
+    __tablename__ = "po_draft_backups"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "employee_id", name="uq_po_draft_backup_user"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False, index=True)
+    editing_po_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    po_number_preview: Mapped[str] = mapped_column(String(48), nullable=False, default="")
+    supplier_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    expected_date: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    lines_json: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class ItemCategory(Base):
+    """Product categories for inventory items and new-item PO entry."""
+
+    __tablename__ = "categories"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_categories_tenant_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    description: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)

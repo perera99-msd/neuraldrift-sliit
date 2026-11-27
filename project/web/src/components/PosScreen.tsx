@@ -29,6 +29,8 @@ import {
   Delete,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
   Minus,
   Package,
   PauseCircle,
@@ -132,7 +134,8 @@ const KEY_BAR: Array<{ key: string; label: string }> = [
   { key: "F5", label: "Refresh" },
   { key: "F9", label: "Hold" },
   { key: "F10", label: "Clear" },
-  { key: "Esc", label: "Close" },
+  { key: "F11", label: "Full View" },
+  { key: "Esc", label: "Close / Exit" },
 ];
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -407,6 +410,8 @@ interface PosScreenProps {
   onLowStockTriggered: (sku: string, stockQty: number, reorderPoint: number) => void;
   onWorkflowCompleted?: () => Promise<void> | void;
   onOpenApprovals?: () => void;
+  isFullView?: boolean;
+  onToggleFullView?: () => void;
 }
 
 export function PosScreen({
@@ -419,6 +424,8 @@ export function PosScreen({
   onLowStockTriggered,
   onWorkflowCompleted,
   onOpenApprovals,
+  isFullView = false,
+  onToggleFullView,
 }: PosScreenProps) {
   const reduce = useReducedMotion();
   const scanInputRef = useRef<HTMLInputElement>(null);
@@ -933,6 +940,11 @@ export function PosScreen({
       if (e.key === "F5") { e.preventDefault(); fetchCatalog(); }
       if (e.key === "F9") { e.preventDefault(); if (cart.length > 0) handleHoldBill(); }
       if (e.key === "F10") { e.preventDefault(); handleClearScreen(); }
+      if (e.key === "F11" || (e.altKey && e.key.toLowerCase() === "f")) {
+        e.preventDefault();
+        onToggleFullView?.();
+        return;
+      }
       if (e.key === "Escape") {
         if (showConfirmModal) { setShowConfirmModal(false); return; }
         if (showPaymentModal) { setShowPaymentModal(false); return; }
@@ -940,6 +952,7 @@ export function PosScreen({
         if (showHeldBills) { setShowHeldBills(false); return; }
         if (showSales) { setShowSales(false); return; }
         if (showOfflineQueue) { setShowOfflineQueue(false); return; }
+        if (isFullView) { onToggleFullView?.(); return; }
       }
       if (e.key === "Enter" && showPaymentModal && !showConfirmModal && !isTyping) {
         e.preventDefault();
@@ -1032,6 +1045,22 @@ export function PosScreen({
             <HeaderBtn icon={CloudOff} label="Queue" tone="orange" badge={offlineQueue.length} onClick={() => openDrawer("queue")} />
           )}
           {onOpenApprovals && <HeaderBtn icon={ClipboardCheck} label="Approvals" onClick={onOpenApprovals} />}
+          {onToggleFullView && (
+            <button
+              type="button"
+              onClick={onToggleFullView}
+              title={isFullView ? "Back to Normal View (F11 / Alt+F / Esc)" : "Full View — Hide Sidebar & Top Header (F11 / Alt+F)"}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold shadow-sm transition ${
+                isFullView
+                  ? "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {isFullView ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              <span>{isFullView ? "Exit Full View" : "Full View"}</span>
+              <Kbd dark={isFullView}>F11</Kbd>
+            </button>
+          )}
         </div>
       </header>
 
