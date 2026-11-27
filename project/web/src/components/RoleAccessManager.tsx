@@ -1080,7 +1080,7 @@ export function RoleAccessManager({
                             <td className="px-4 py-3">
                               <select
                                 value={effective}
-                                disabled={isOnboardingLocked}
+                                disabled={isOnboardingLocked || (usr.role === "Admin" && currentRole !== "Admin")}
                                 onChange={(e) => void handleQuickAssignRole(usr, e.target.value)}
                                 aria-label={`Assign role for ${usr.username}`}
                                 className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 outline-none transition hover:bg-indigo-50 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1089,13 +1089,16 @@ export function RoleAccessManager({
                                   const q = seatQuotas?.role_quotas?.[r.base_role];
                                   const sameBucket = r.base_role === usr.role;
                                   const blockedByCap = Boolean(q && !q.unlimited && q.at_limit && !sameBucket);
-                                  const capSuffix = q
-                                    ? q.unlimited
-                                      ? ""
-                                      : ` (${q.used}/${q.max}${blockedByCap ? " — Full" : ""})`
-                                    : "";
+                                  const blockedAdmin = r.base_role === "Admin" && currentRole !== "Admin";
+                                  const capSuffix = blockedAdmin
+                                    ? " (Admin only)"
+                                    : q
+                                      ? q.unlimited
+                                        ? ""
+                                        : ` (${q.used}/${q.max}${blockedByCap ? " — Full" : ""})`
+                                      : "";
                                   return (
-                                    <option key={r.id} value={r.name} disabled={blockedByCap}>
+                                    <option key={r.id} value={r.name} disabled={blockedByCap || blockedAdmin}>
                                       {r.name}
                                       {capSuffix}
                                     </option>
@@ -1172,7 +1175,7 @@ export function RoleAccessManager({
               <div>
                 <Label>Base RBAC tier</Label>
                 <select value={newRoleBase} onChange={(e) => setNewRoleBase(e.target.value as Role)} className={inputCls}>
-                  {BASE_ROLES.map((br) => (
+                  {BASE_ROLES.filter((br) => br !== "Admin" || currentRole === "Admin").map((br) => (
                     <option key={br} value={br}>{br}</option>
                   ))}
                 </select>
@@ -1251,21 +1254,23 @@ export function RoleAccessManager({
             <div>
               <Label>Assign role *</Label>
               <select value={uRole} onChange={(e) => setURole(e.target.value)} className={`${inputCls} font-semibold`}>
-                {roles.map((r) => {
-                  const q = seatQuotas?.role_quotas?.[r.base_role];
-                  const sameBucket = editingUser ? r.base_role === editingUser.role : false;
-                  const blockedByCap = Boolean(q && !q.unlimited && q.at_limit && !sameBucket);
-                  const quotaLabel = q
-                    ? q.unlimited
-                      ? "∞ seats"
-                      : `${q.used}/${q.max} ${r.base_role} seats${blockedByCap ? " — FULL" : ""}`
-                    : `${r.tasks_json.length} tasks`;
-                  return (
-                    <option key={r.id} value={r.name} disabled={blockedByCap}>
-                      {r.name} ({quotaLabel})
-                    </option>
-                  );
-                })}
+                {roles
+                  .filter((r) => r.base_role !== "Admin" || currentRole === "Admin")
+                  .map((r) => {
+                    const q = seatQuotas?.role_quotas?.[r.base_role];
+                    const sameBucket = editingUser ? r.base_role === editingUser.role : false;
+                    const blockedByCap = Boolean(q && !q.unlimited && q.at_limit && !sameBucket);
+                    const quotaLabel = q
+                      ? q.unlimited
+                        ? "∞ seats"
+                        : `${q.used}/${q.max} ${r.base_role} seats${blockedByCap ? " — FULL" : ""}`
+                      : `${r.tasks_json.length} tasks`;
+                    return (
+                      <option key={r.id} value={r.name} disabled={blockedByCap}>
+                        {r.name} ({quotaLabel})
+                      </option>
+                    );
+                  })}
               </select>
             </div>
           </Modal>
