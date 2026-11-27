@@ -209,6 +209,34 @@ Product category master table used for inventory classification and new-item PO 
 - `description`: optional category description.
 - `created_at`: UTC timestamp when the category was created.
 
+## Table: return_notes
+
+Supplier-wise quality check failure and stock return note headers.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `return_number`: unique return note number (`RN-YYYYMMDD-XXXX`).
+- `supplier_id`: foreign key to `suppliers.id`.
+- `grn_id`: optional foreign key to `goods_received_notes.id`.
+- `po_id`: optional foreign key to `purchase_orders.id`.
+- `reasons_json`: JSON array of quality failure reasons.
+- `notes`: optional inspection remarks.
+- `total_returned_qty`: sum of returned units.
+- `created_by`: employee ID.
+- `created_at`: UTC timestamp.
+
+## Table: return_note_lines
+
+Line items returned to a supplier on a return note.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `return_note_id`: foreign key to `return_notes.id`.
+- `item_id`: foreign key to `items.id`.
+- `returned_qty`: quantity returned and deducted from stock.
+- `unit_cost`: unit cost at the time of return.
+- `reasons_json`: JSON array of per-line quality failure reasons.
+
 ## Relationship Summary
 
 - `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.

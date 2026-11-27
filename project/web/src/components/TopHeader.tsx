@@ -6,11 +6,12 @@ import {
   Boxes,
   Building2,
   CheckSquare,
-  ChevronDown,
   CloudOff,
+  FileBarChart2,
   LayoutDashboard,
   Lock,
   Menu,
+  Printer,
   Server,
   ShieldCheck,
   ShoppingCart,
@@ -48,6 +49,8 @@ const TAB_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   pos: ShoppingCart,
   inventory: Boxes,
   approvals: CheckSquare,
+  stickers: Printer,
+  reports: FileBarChart2,
   traces: Server,
   rbac: ShieldCheck,
   saas_tenants: Building2,
@@ -57,9 +60,6 @@ export function TopHeader({
   activeTab,
   workspaceName,
   activeRole,
-  canSwitchRole,
-  onSwitchRole,
-  roleSwitching,
   isOnline,
   isOnboardingLocked = false,
   copilotOpen,
@@ -199,32 +199,12 @@ export function TopHeader({
           </span>
         ) : null}
 
-        {canSwitchRole ? (
-          <label
-            title={`Active Role: ${roleLabel}`}
-            className="relative hidden h-9 cursor-pointer items-center gap-2 rounded-xl border border-slate-200/90 bg-white pl-1.5 pr-2.5 shadow-sm transition focus-within:border-[#4F46E5] focus-within:ring-4 focus-within:ring-indigo-500/10 hover:bg-slate-50 sm:inline-flex"
-          >
-            {rolePill}
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <select
-              value={activeRole}
-              disabled={roleSwitching}
-              onChange={(e) => onSwitchRole(e.target.value as Role)}
-              aria-label="Quick role switcher"
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-wait"
-            >
-              {ROLE_DIRECTORY.map((r) => (
-                <option key={r.role} value={r.role}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <span className="hidden h-9 items-center gap-2 rounded-xl border border-slate-200/90 bg-white pl-1.5 pr-3 shadow-sm sm:inline-flex">
-            {rolePill}
-          </span>
-        )}
+        <span
+          title={`Current Role: ${roleLabel}`}
+          className="hidden h-9 items-center gap-2 rounded-xl border border-slate-200/90 bg-white pl-1.5 pr-3 shadow-sm sm:inline-flex"
+        >
+          {rolePill}
+        </span>
 
         <motion.button
           type="button"

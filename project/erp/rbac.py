@@ -79,6 +79,30 @@ TASK_CATALOG: list[dict[str, str]] = [
         "description": "Perform manual stock quantity adjustments and audit corrections.",
     },
     {
+        "key": "inventory:edit_items",
+        "label": "Create, Edit & Delete Items",
+        "group": "Inventory",
+        "description": "Add, edit, or delete catalog items, suppliers, categories, and multi-price tiers.",
+    },
+    {
+        "key": "inventory:returns",
+        "label": "Quality Check & Supplier Returns",
+        "group": "Inventory",
+        "description": "Record failed quality checks, stock deductions, and printable supplier return notes.",
+    },
+    {
+        "key": "stickers:print",
+        "label": "Sticker Printer (A4 Barcodes)",
+        "group": "Inventory",
+        "description": "Generate and print A4 Code-128 barcode sticker sheets from GRN, PO, or catalog.",
+    },
+    {
+        "key": "reports:view",
+        "label": "Reports & Analytics",
+        "group": "General",
+        "description": "View sales line trends, item/category/cashier/GRN/PO/return reports and export CSV/PDF.",
+    },
+    {
         "key": "po:view",
         "label": "View Purchase Orders",
         "group": "Purchasing & Approvals",
@@ -139,6 +163,8 @@ DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
         "dashboard:view",
         "inventory:view",
         "inventory:grn_receive",
+        "inventory:returns",
+        "stickers:print",
         "po:view",
     ],
     EmployeeRole.PURCHASING_OFFICER.value: [
@@ -146,6 +172,8 @@ DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
         "pos:view_sales",
         "inventory:view",
         "inventory:view_cost",
+        "inventory:returns",
+        "reports:view",
         "po:view",
         "po:create",
         "po:approve",
@@ -161,6 +189,10 @@ DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
         "inventory:view_cost",
         "inventory:grn_receive",
         "inventory:adjust_stock",
+        "inventory:edit_items",
+        "inventory:returns",
+        "stickers:print",
+        "reports:view",
         "po:view",
         "po:create",
         "po:approve",
@@ -205,6 +237,16 @@ async def ensure_default_roles(db: AsyncSession, tenant_id: str) -> list[RoleDef
             by_name[role_enum.value] = row
             created = True
 
+    # Keep built-in Admin role synced with any newly introduced catalog tasks
+    admin_row = by_name.get(EmployeeRole.ADMIN.value)
+    if admin_row is not None:
+        current_admin_tasks = list(admin_row.tasks_json or [])
+        missing = [t["key"] for t in TASK_CATALOG if t["key"] not in current_admin_tasks]
+        if missing:
+            admin_row.tasks_json = sanitize_tasks(current_admin_tasks + missing)
+            admin_row.updated_at = now
+            created = True
+
     if created:
         await db.commit()
         existing_rows = (
@@ -228,7 +270,14 @@ async def get_role_tasks(db: AsyncSession, tenant_id: str, role_name: str) -> li
         )
     ).scalar_one_or_none()
     if row is not None:
-        return list(row.tasks_json or [])
+        tasks = list(row.tasks_json or [])
+        if role_name == EmployeeRole.ADMIN.value:
+            missing = [t["key"] for t in TASK_CATALOG if t["key"] not in tasks]
+            if missing:
+                tasks = sanitize_tasks(tasks + missing)
+                row.tasks_json = tasks
+                await db.commit()
+        return tasks
     return list(DEFAULT_ROLE_TASKS.get(role_name, []))
 
 

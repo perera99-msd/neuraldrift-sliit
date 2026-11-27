@@ -336,8 +336,15 @@ const ProductCard = memo(function ProductCard({
       <div className="flex flex-1 flex-col p-2.5">
         <div className="line-clamp-2 min-h-[34px] text-[13px] font-semibold leading-snug text-slate-900">{item.name}</div>
         <div className="mt-1 font-mono text-[10px] text-slate-400">{item.sku}</div>
-        <div className="mt-2 flex items-center justify-between">
-          <span className="text-sm font-bold tabular-nums text-blue-700">{rs(item.sale_price)}</span>
+        <div className="mt-2 flex items-center justify-between gap-1">
+          <div>
+            <span className="text-sm font-bold tabular-nums text-blue-700">{rs(item.sale_price)}</span>
+            {item.extra_prices_json && item.extra_prices_json.length > 0 && (
+              <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                +{item.extra_prices_json.length}
+              </span>
+            )}
+          </div>
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-50 text-blue-700 opacity-0 transition group-hover:opacity-100">
             <Plus className="h-3.5 w-3.5" />
           </span>
@@ -452,6 +459,7 @@ export function PosScreen({
 
   // Cart
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [pricePickerItem, setPricePickerItem] = useState<ERPItem | null>(null);
   const [discountPct, setDiscountPct] = useState(0);
 
   // Payment
@@ -517,7 +525,10 @@ export function PosScreen({
   const compact = (fitH ?? 800) < 720;
 
   // ── Totals ──
-  const subtotal = useMemo(() => cart.reduce((s, cl) => s + cl.item.sale_price * cl.quantity, 0), [cart]);
+  const subtotal = useMemo(
+    () => cart.reduce((s, cl) => s + (cl.selectedPrice ?? cl.item.sale_price) * cl.quantity, 0),
+    [cart]
+  );
   const totalAmount = useMemo(
     () => Math.round(subtotal * (1 - discountPct / 100) * 100) / 100,
     [subtotal, discountPct]
@@ -525,7 +536,7 @@ export function PosScreen({
   const unitCount = useMemo(() => cart.reduce((s, c) => s + c.quantity, 0), [cart]);
   const cartQtyById = useMemo(() => {
     const m = new Map<number, number>();
-    cart.forEach((c) => m.set(c.item.id, c.quantity));
+    cart.forEach((c) => m.set(c.item.id, (m.get(c.item.id) || 0) + c.quantity));
     return m;
   }, [cart]);
   const tenderNum = parseFloat(payment.tenderAmount) || 0;
@@ -637,26 +648,55 @@ export function PosScreen({
   }, [fetchSalesList]);
 
   // ── Cart helpers ──
-  const addToCart = useCallback((item: ERPItem) => {
-    setCart((prev) => {
-      const idx = prev.findIndex((cl) => cl.item.id === item.id);
-      if (idx >= 0) {
-        const updated = [...prev];
-        updated[idx] = { ...updated[idx], quantity: updated[idx].quantity + 1 };
-        return updated;
+  const addToCartWithPrice = useCallback(
+    (item: ERPItem, price: number, priceLabel?: string) => {
+      setCart((prev) => {
+        const idx = prev.findIndex(
+          (cl) => cl.item.id === item.id && (cl.selectedPrice ?? cl.item.sale_price) === price
+        );
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = { ...updated[idx], quantity: updated[idx].quantity + 1 };
+          return updated;
+        }
+        return [...prev, { item, quantity: 1, selectedPrice: price, selectedPriceLabel: priceLabel }];
+      });
+    },
+    []
+  );
+
+  const addToCart = useCallback(
+    (item: ERPItem) => {
+      if (item.extra_prices_json && item.extra_prices_json.length > 0) {
+        setPricePickerItem(item);
+        return;
       }
-      return [...prev, { item, quantity: 1 }];
-    });
+      addToCartWithPrice(item, item.sale_price, "Standard");
+    },
+    [addToCartWithPrice]
+  );
+
+  const removeFromCart = useCallback((itemId: number, selectedPrice?: number) => {
+    setCart((prev) =>
+      prev.filter(
+        (cl) =>
+          !(
+            cl.item.id === itemId &&
+            (selectedPrice === undefined || (cl.selectedPrice ?? cl.item.sale_price) === selectedPrice)
+          )
+      )
+    );
   }, []);
 
-  const removeFromCart = useCallback((itemId: number) => {
-    setCart((prev) => prev.filter((cl) => cl.item.id !== itemId));
-  }, []);
-
-  const updateQty = useCallback((itemId: number, delta: number) => {
+  const updateQty = useCallback((itemId: number, delta: number, selectedPrice?: number) => {
     setCart((prev) =>
       prev
-        .map((cl) => (cl.item.id === itemId ? { ...cl, quantity: cl.quantity + delta } : cl))
+        .map((cl) =>
+          cl.item.id === itemId &&
+          (selectedPrice === undefined || (cl.selectedPrice ?? cl.item.sale_price) === selectedPrice)
+            ? { ...cl, quantity: cl.quantity + delta }
+            : cl
+        )
         .filter((cl) => cl.quantity > 0)
     );
   }, []);
@@ -712,7 +752,7 @@ export function PosScreen({
         sku: cl.item.sku,
         name: cl.item.name,
         quantity: cl.quantity,
-        unit_price: cl.item.sale_price,
+        unit_price: cl.selectedPrice ?? cl.item.sale_price,
       })),
       subtotal,
       total_amount: totalAmount,
@@ -729,7 +769,7 @@ export function PosScreen({
       const restored: CartLine[] = bill.lines.flatMap((ln) => {
         const item = items.find((i) => i.id === ln.item_id) || catalogItems.find((i) => i.id === ln.item_id);
         if (!item) return [];
-        return [{ item, quantity: ln.quantity }];
+        return [{ item, quantity: ln.quantity, selectedPrice: ln.unit_price }];
       });
       setCart(restored);
       setDiscountPct(bill.discount_pct);
@@ -764,7 +804,11 @@ export function PosScreen({
     setCheckoutError("");
     setCheckoutSuccess("");
 
-    const lines = cart.map((cl) => ({ item_id: cl.item.id, quantity: cl.quantity }));
+    const lines = cart.map((cl) => ({
+      item_id: cl.item.id,
+      quantity: cl.quantity,
+      unit_price: cl.selectedPrice ?? cl.item.sale_price,
+    }));
     const pmMethod = payment.method;
 
     if (!token) {
@@ -778,7 +822,7 @@ export function PosScreen({
           sku: cl.item.sku,
           name: cl.item.name,
           quantity: cl.quantity,
-          unit_price: cl.item.sale_price,
+          unit_price: cl.selectedPrice ?? cl.item.sale_price,
         })),
         subtotal,
         total_amount: totalAmount,
@@ -1311,9 +1355,11 @@ export function PosScreen({
             ) : (
               <ul className="divide-y divide-slate-100">
                 <AnimatePresence initial={false} mode="popLayout">
-                  {cart.map((cl) => (
+                  {cart.map((cl) => {
+                    const linePrice = cl.selectedPrice ?? cl.item.sale_price;
+                    return (
                     <motion.li
-                      key={cl.item.id}
+                      key={`${cl.item.id}-${linePrice}`}
                       layout={!reduce}
                       initial={reduce ? false : { opacity: 0, x: 24 }}
                       animate={{ opacity: 1, x: 0 }}
@@ -1326,23 +1372,28 @@ export function PosScreen({
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[13px] font-semibold text-slate-900">{cl.item.name}</div>
-                        <div className="mt-0.5 text-[11px] text-slate-500">
-                          <span className="font-mono">{cl.item.sku}</span> · {rs(cl.item.sale_price)}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                          <span className="font-mono">{cl.item.sku}</span> · <span>{rs(linePrice)}</span>
+                          {cl.selectedPriceLabel && cl.selectedPriceLabel !== "Standard" && (
+                            <span className="rounded bg-indigo-50 px-1.5 py-0.2 text-[10px] font-semibold text-indigo-700">
+                              {cl.selectedPriceLabel}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1.5 inline-flex items-center rounded-lg border border-slate-200 bg-slate-50">
-                          <button onClick={() => updateQty(cl.item.id, -1)} className="rounded-l-lg p-1.5 text-slate-600 hover:bg-slate-200" aria-label="Decrease quantity">
+                          <button onClick={() => updateQty(cl.item.id, -1, linePrice)} className="rounded-l-lg p-1.5 text-slate-600 hover:bg-slate-200" aria-label="Decrease quantity">
                             <Minus className="h-3 w-3" />
                           </button>
                           <span className="w-8 text-center text-xs font-bold tabular-nums">{cl.quantity}</span>
-                          <button onClick={() => updateQty(cl.item.id, 1)} className="rounded-r-lg p-1.5 text-slate-600 hover:bg-slate-200" aria-label="Increase quantity">
+                          <button onClick={() => updateQty(cl.item.id, 1, linePrice)} className="rounded-r-lg p-1.5 text-slate-600 hover:bg-slate-200" aria-label="Increase quantity">
                             <Plus className="h-3 w-3" />
                           </button>
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-1">
-                        <span className="text-sm font-bold tabular-nums text-slate-900">{rs(cl.item.sale_price * cl.quantity)}</span>
+                        <span className="text-sm font-bold tabular-nums text-slate-900">{rs(linePrice * cl.quantity)}</span>
                         <button
-                          onClick={() => removeFromCart(cl.item.id)}
+                          onClick={() => removeFromCart(cl.item.id, linePrice)}
                           className="rounded-md p-1.5 text-slate-300 transition hover:bg-rose-50 hover:text-rose-600 group-hover:text-slate-400"
                           aria-label={`Remove ${cl.item.name}`}
                         >
@@ -1350,7 +1401,8 @@ export function PosScreen({
                         </button>
                       </div>
                     </motion.li>
-                  ))}
+                    );
+                  })}
                 </AnimatePresence>
               </ul>
             )}
@@ -1982,6 +2034,51 @@ export function PosScreen({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* ================= PRICE TIER PICKER MODAL ================= */}
+      {pricePickerItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Select Price for {pricePickerItem.name}</h3>
+                <p className="font-mono text-[11px] text-slate-500">{pricePickerItem.sku}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPricePickerItem(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              {[
+                { label: "Standard Price", price: pricePickerItem.sale_price },
+                ...(pricePickerItem.extra_prices_json || []),
+              ].map((tier, idx) => (
+                <button
+                  key={`${tier.label}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    addToCartWithPrice(pricePickerItem, tier.price, tier.label);
+                    setPricePickerItem(null);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left transition hover:border-indigo-500 hover:bg-indigo-50"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{tier.label}</div>
+                    <div className="text-[10px] text-slate-500">Click to add to bill</div>
+                  </div>
+                  <span className="font-mono text-sm font-extrabold text-indigo-700">
+                    {rs(tier.price)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ================= RECEIPT ================= */}
       {showReceipt && receiptData && (

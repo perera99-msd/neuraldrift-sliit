@@ -263,5 +263,198 @@ async def test_po_auto_number_concurrency_150_items_crud_and_filters(tmp_path: P
 
             del_cat = await client.delete(f"/api/po/categories/{cat_id}", headers=hdr)
             assert del_cat.status_code == 200
+
+            # 10. Quick / Manual GRN (existing + new item) & GRN search (as Storekeeper)
+            sk_auth = await _login(client, "storekeeper1")
+            sk_hdr = {"Authorization": f"Bearer {sk_auth['access_token']}"}
+            qgrn_resp = await client.post(
+                "/api/grn/quick",
+                headers=sk_hdr,
+                json={
+                    "supplier_id": supplier_id,
+                    "notes": "Quick GRN test delivery",
+                    "lines": [
+                        {"item_id": item_ids[0], "received_qty": 12, "rejected_qty": 2, "unit_price": 15.0},
+                        {
+                            "item_id": None,
+                            "received_qty": 5,
+                            "rejected_qty": 0,
+                            "unit_price": 60.0,
+                            "new_item_sku": "SKU-QGRN-99",
+                            "new_item_name": "Quick GRN Valve",
+                            "new_item_category": "Hydraulics",
+                        },
+                    ],
+                },
+            )
+            assert qgrn_resp.status_code == 201, qgrn_resp.text
+            qgrn = qgrn_resp.json()
+            assert len(qgrn["lines"]) == 2
+            assert qgrn["po_number"].startswith("PO-")
+
+            grn_list = await client.get(f"/api/grn/?search={qgrn['po_number']}&sort=desc", headers=sk_hdr)
+            assert grn_list.status_code == 200
+            assert any(g["id"] == qgrn["id"] for g in grn_list.json())
+
+            # 11. Stock item direct search, create, full edit, and delete
+            item_create = await client.post(
+                "/api/stock/items",
+                headers=sk_hdr,
+                json={
+                    "sku": "SKU-EDIT-77",
+                    "name": "Editable Bearing",
+                    "category": "Bearings",
+                    "unit_cost": 40.0,
+                    "sale_price": 65.0,
+                    "stock_qty": 20,
+                    "reorder_point": 5,
+                    "safety_stock": 2,
+                },
+            )
+            assert item_create.status_code == 201, item_create.text
+            created_item_id = item_create.json()["id"]
+
+            item_search = await client.get("/api/stock/items?search=SKU-EDIT-77", headers=sk_hdr)
+            assert item_search.status_code == 200
+            assert any(it["id"] == created_item_id for it in item_search.json())
+
+            item_upd = await client.put(
+                f"/api/stock/items/{created_item_id}",
+                headers=sk_hdr,
+                json={"name": "Heavy Duty Bearing", "sale_price": 75.0, "stock_qty": 25},
+            )
+            assert item_upd.status_code == 200, item_upd.text
+            assert item_upd.json()["name"] == "Heavy Duty Bearing"
+            assert item_upd.json()["stock_qty"] == 25
+
+            # Item now has a StockMovement from stock_qty edit -> delete returns 400 ITEM_IN_USE
+            item_del_blocked = await client.delete(f"/api/stock/items/{created_item_id}", headers=sk_hdr)
+            assert item_del_blocked.status_code == 400
+            assert item_del_blocked.json()["detail"]["error_code"] == "ITEM_IN_USE"
+
+            # Fresh item with 0 movements can be deleted cleanly
+            item_fresh = await client.post(
+                "/api/stock/items",
+                headers=sk_hdr,
+                json={"sku": "SKU-DEL-88", "name": "Temp Item", "category": "Temp", "unit_cost": 1.0, "sale_price": 2.0},
+            )
+            assert item_fresh.status_code == 201
+            item_del_ok = await client.delete(f"/api/stock/items/{item_fresh.json()['id']}", headers=sk_hdr)
+            assert item_del_ok.status_code == 200
+
+            # 12. Multiple price tiers on item: create, remove a tier, and checkout at tier price
+            multi_item = await client.post(
+                "/api/stock/items",
+                headers=sk_hdr,
+                json={
+                    "sku": "SKU-MULTI-99",
+                    "name": "Multi Price Cable",
+                    "category": "Cables",
+                    "unit_cost": 80.0,
+                    "sale_price": 150.0,
+                    "extra_prices_json": [
+                        {"label": "Wholesale", "price": 120.0},
+                        {"label": "VIP", "price": 105.0},
+                    ],
+                    "stock_qty": 50,
+                    "reorder_point": 5,
+                    "safety_stock": 2,
+                },
+            )
+            assert multi_item.status_code == 201, multi_item.text
+            m_id = multi_item.json()["id"]
+            assert len(multi_item.json()["extra_prices_json"]) == 2
+
+            # Remove VIP tier
+            upd_multi = await client.put(
+                f"/api/stock/items/{m_id}",
+                headers=sk_hdr,
+                json={"extra_prices_json": [{"label": "Wholesale", "price": 120.0}]},
+            )
+            assert upd_multi.status_code == 200
+            assert len(upd_multi.json()["extra_prices_json"]) == 1
+
+            # Cashier checks out at selected Wholesale tier price (120.0)
+            c_auth = await _login(client, "cashier1")
+            c_hdr = {"Authorization": f"Bearer {c_auth['access_token']}"}
+            sale_resp = await client.post(
+                "/api/pos/sales",
+                headers=c_hdr,
+                json={
+                    "discount_pct": 0.0,
+                    "lines": [{"item_id": m_id, "quantity": 2, "unit_price": 120.0}],
+                },
+            )
+            assert sale_resp.status_code == 201, sale_resp.text
+            assert sale_resp.json()["total_amount"] == 240.0
+
+            # 13. Quick GRN updating sale_price and multiple price tiers
+            qgrn_price = await client.post(
+                "/api/grn/quick",
+                headers=sk_hdr,
+                json={
+                    "supplier_id": supplier_id,
+                    "notes": "GRN with updated sale price & tiers",
+                    "lines": [
+                        {
+                            "item_id": m_id,
+                            "received_qty": 10,
+                            "rejected_qty": 0,
+                            "unit_price": 85.0,
+                            "sale_price": 165.0,
+                            "extra_prices_json": [
+                                {"label": "Wholesale", "price": 135.0},
+                                {"label": "Dealer", "price": 125.0},
+                            ],
+                        }
+                    ],
+                },
+            )
+            assert qgrn_price.status_code == 201, qgrn_price.text
+            chk_item = await client.get("/api/stock/items/SKU-MULTI-99", headers=sk_hdr)
+            assert chk_item.status_code == 200
+            assert chk_item.json()["sale_price"] == 165.0
+            assert len(chk_item.json()["extra_prices_json"]) == 2
+
+            # 14. Quality Check failure & Return Note (single + multiple reasons, stock deduction, GRN update)
+            stock_before = chk_item.json()["stock_qty"]
+            qgrn_id = qgrn_price.json()["id"]
+            rn_resp = await client.post(
+                "/api/grn/returns",
+                headers=sk_hdr,
+                json={
+                    "supplier_id": supplier_id,
+                    "grn_id": qgrn_id,
+                    "reasons": ["Damaged / Broken", "Packaging Defect"],
+                    "notes": "Failed incoming QC check",
+                    "lines": [
+                        {
+                            "item_id": m_id,
+                            "returned_qty": 4,
+                            "reasons": ["Damaged / Broken", "Packaging Defect"],
+                        }
+                    ],
+                },
+            )
+            assert rn_resp.status_code == 201, rn_resp.text
+            rn_data = rn_resp.json()
+            assert rn_data["return_number"].startswith("RN-")
+            assert rn_data["total_returned_qty"] == 4
+            assert len(rn_data["reasons_json"]) == 2
+
+            # Stock reduced by 4
+            chk_after_ret = await client.get("/api/stock/items/SKU-MULTI-99", headers=sk_hdr)
+            assert chk_after_ret.json()["stock_qty"] == stock_before - 4
+
+            # GRN updated (accepted_qty reduced, rejected_qty increased)
+            grn_chk = await client.get(f"/api/grn/{qgrn_id}", headers=sk_hdr)
+            assert grn_chk.status_code == 200
+            assert grn_chk.json()["lines"][0]["accepted_qty"] == 6
+            assert grn_chk.json()["lines"][0]["rejected_qty"] == 4
+
+            # Supplier-wise Return Notes filter
+            rn_list = await client.get(f"/api/grn/returns?supplier_id={supplier_id}", headers=sk_hdr)
+            assert rn_list.status_code == 200
+            assert any(r["return_number"] == rn_data["return_number"] for r in rn_list.json())
     finally:
         await dispose_engine(engine)
