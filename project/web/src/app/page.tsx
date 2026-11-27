@@ -10,11 +10,13 @@ import { DashboardOverview } from "@/components/DashboardOverview";
 import { InventoryGrn } from "@/components/InventoryGrn";
 import { LoginPortal } from "@/components/LoginPortal";
 import { PosScreen } from "@/components/PosScreen";
+import { ReportsWorkspace } from "@/components/ReportsWorkspace";
 import { RoleAccessManager } from "@/components/RoleAccessManager";
 import { SaasLandingView } from "@/components/SaasLandingView";
 import { SaasOnboardingForm } from "@/components/SaasOnboardingForm";
 import { SaasTenantsConsole } from "@/components/SaasTenantsConsole";
 import { SidebarNav } from "@/components/SidebarNav";
+import { StickerPrinterWorkspace } from "@/components/StickerPrinterWorkspace";
 import { SystemDiagnosticsPanel } from "@/components/SystemDiagnosticsPanel";
 import { TopHeader } from "@/components/TopHeader";
 import {
@@ -170,7 +172,21 @@ export default function ZentioWorkspacePage() {
       void refreshLiveState(sessionToken, sessionRole);
       void refreshPendingSaasCount();
     }
-  }, [sessionToken, sessionRole, refreshLiveState, refreshPendingSaasCount]);
+    if (sessionOnline && sessionToken) {
+      void fetchMyPermissions(sessionToken).then((p) => {
+        if (!p.ok) return;
+        setSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                assignedRole: p.assignedRole || prev.assignedRole,
+                permissions: Array.isArray(p.permissions) ? p.permissions : prev.permissions,
+              }
+            : prev
+        );
+      });
+    }
+  }, [sessionToken, sessionOnline, sessionRole, refreshLiveState, refreshPendingSaasCount]);
 
   const handleWorkflowCompleted = useCallback(async () => {
     if (session?.online && session.token) {
@@ -544,9 +560,45 @@ export default function ZentioWorkspacePage() {
               </button>
             </div>
           )}
+          {(() => {
+            const TAB_TASKS: Record<TabId, string[]> = {
+              dashboard: ["dashboard:view"],
+              pos: ["pos:checkout", "pos:void_sale", "pos:view_sales", "pos:agent"],
+              inventory: ["inventory:view", "inventory:grn_receive", "inventory:adjust_stock", "inventory:edit_items", "inventory:returns"],
+              approvals: ["po:view", "po:create", "po:approve"],
+              stickers: ["stickers:print"],
+              reports: ["reports:view"],
+              traces: ["traces:view"],
+              rbac: ["rbac:manage_roles", "rbac:manage_users"],
+              saas_tenants: [],
+            };
+            const perms = Array.isArray(session.permissions) ? session.permissions : null;
+            const req = TAB_TASKS[activeTab] || [];
+            const allowed =
+              activeTab === "saas_tenants"
+                ? isPlatformAdmin
+                : !perms || req.some((t) => perms.includes(t));
+            if (!allowed) {
+              return (
+                <div className="mx-auto my-8 max-w-lg rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center shadow-xs">
+                  <Lock className="mx-auto h-8 w-8 text-rose-500" />
+                  <h3 className="mt-2 text-sm font-bold text-rose-900">Access Restricted by Role</h3>
+                  <p className="mt-1 text-xs text-rose-700">
+                    Your current role ({session.assignedRole || session.role}) has not been assigned permission to access this module.
+                  </p>
+                </div>
+              );
+            }
+            return null;
+          })()}
+
           {activeTab === "dashboard" && (
             <DashboardOverview
               role={session.role}
+              username={session.username}
+              businessName={session.business_name}
+              token={session.token}
+              isOnline={session.online}
               items={items}
               approvals={approvals}
               health={health}
@@ -599,6 +651,24 @@ export default function ZentioWorkspacePage() {
               approvals={approvals}
               onApprovalsChange={setApprovals}
               onRefreshAll={handleWorkflowCompleted}
+            />
+          )}
+
+          {activeTab === "stickers" && (
+            <StickerPrinterWorkspace
+              token={session.token}
+              isOnline={session.online}
+              businessName={session.business_name}
+              items={items}
+            />
+          )}
+
+          {activeTab === "reports" && (
+            <ReportsWorkspace
+              token={session.token}
+              isOnline={session.online}
+              businessName={session.business_name}
+              items={items}
             />
           )}
 

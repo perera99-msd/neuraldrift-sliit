@@ -121,6 +121,14 @@ async def create_role(
 ) -> RoleResponse:
     """Create a new custom role with assigned tasks."""
     await ensure_default_roles(db, current_user.tenant_id)
+    if payload.base_role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_ADMIN_ROLE",
+                "message": "Only Admin users can create Admin-tier roles.",
+            },
+        )
     clean_name = payload.name.strip()
     existing = (
         await db.execute(
@@ -191,6 +199,14 @@ async def update_role(
 
     if payload.description is not None:
         role_def.description = payload.description.strip()
+    if (role_def.base_role == EmployeeRole.ADMIN or payload.base_role == EmployeeRole.ADMIN) and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_ADMIN_ROLE",
+                "message": "Only Admin users can modify or assign Admin-tier roles.",
+            },
+        )
     if payload.base_role is not None and not role_def.is_system and payload.base_role != role_def.base_role:
         assigned_emps = (
             await db.execute(
@@ -385,6 +401,14 @@ async def create_user(
     base_role, resolved_name = await _resolve_role_assignment(
         db, current_user.tenant_id, target_role_name
     )
+    if base_role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_CREATE_ADMIN",
+                "message": "Only Admin users can create another Admin account.",
+            },
+        )
     await enforce_role_seat_quota(db, current_user.tenant_id, base_role)
 
     emp = Employee(
@@ -436,10 +460,27 @@ async def update_user(
             detail={"error_code": "USER_NOT_FOUND", "user_id": user_id},
         )
 
+    if emp.role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_MANAGE_ADMIN",
+                "message": "Only Admin users can modify Admin accounts.",
+            },
+        )
+
     if payload.assigned_role is not None:
         base_role, resolved_name = await _resolve_role_assignment(
             db, current_user.tenant_id, payload.assigned_role
         )
+        if base_role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "error_code": "ADMIN_ONLY_MANAGE_ADMIN",
+                    "message": "Only Admin users can assign the Admin role.",
+                },
+            )
         await enforce_role_seat_quota(
             db, current_user.tenant_id, base_role, exclude_user_id=emp.id
         )
@@ -531,6 +572,14 @@ async def delete_user(
             detail={"error_code": "USER_NOT_FOUND", "user_id": user_id},
         )
 
+    if emp.role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_MANAGE_ADMIN",
+                "message": "Only Admin users can delete Admin accounts.",
+            },
+        )
     if emp.effective_role == EmployeeRole.ADMIN.value:
         admins = (
             await db.execute(

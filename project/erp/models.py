@@ -163,6 +163,7 @@ class Item(Base):
     category: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     unit_cost: Mapped[float] = mapped_column(Float, nullable=False)
     sale_price: Mapped[float] = mapped_column(Float, nullable=False)
+    extra_prices_json: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
     stock_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reorder_point: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     safety_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
@@ -476,3 +477,51 @@ class ItemCategory(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     description: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class ReturnNote(Base):
+    """Supplier-wise Quality Check Failure & Return Note headers."""
+
+    __tablename__ = "return_notes"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "return_number", name="uq_return_notes_tenant_number"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    return_number: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), nullable=False, index=True)
+    grn_id: Mapped[Optional[int]] = mapped_column(ForeignKey("goods_received_notes.id"), nullable=True, index=True)
+    po_id: Mapped[Optional[int]] = mapped_column(ForeignKey("purchase_orders.id"), nullable=True, index=True)
+    reasons_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    total_returned_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    supplier: Mapped["Supplier"] = relationship()
+    lines: Mapped[list["ReturnNoteLine"]] = relationship(
+        back_populates="return_note",
+        cascade="all, delete-orphan",
+    )
+
+
+class ReturnNoteLine(Base):
+    """Line items returned to supplier after quality check failure."""
+
+    __tablename__ = "return_note_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    return_note_id: Mapped[int] = mapped_column(
+        ForeignKey("return_notes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    returned_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_cost: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    reasons_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+
+    return_note: Mapped["ReturnNote"] = relationship(back_populates="lines")
+    item: Mapped["Item"] = relationship()

@@ -2,25 +2,37 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle,
-  CheckCircle2,
-  ChevronDown,
+  AlertTriangle,
+  BarChart3,
+  Boxes,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Lock,
+  Edit3,
   PackageCheck,
-  PanelRightClose,
+  PackageX,
+  Plus,
   RefreshCw,
   Search,
-  Sparkles,
+  Trash2,
+  Wallet,
+  X,
 } from "lucide-react";
-import { ERPItem, PurchaseOrderRow, Role } from "@/types/erp";
+import { CategoryRecord, ERPItem, ItemPriceTier, Role } from "@/types/erp";
 import { canRoleViewCost } from "@/lib/demoData";
-import { createGrn, fetchPurchaseOrders, fetchStockItems } from "@/lib/api";
+import {
+  createPoCategory,
+  createStockItem,
+  deleteStockItem,
+  fetchPoCategories,
+  fetchStockItems,
+  updateStockItem,
+} from "@/lib/api";
 import { stockStatus } from "@/components/DashboardOverview";
 import { formatCurrency } from "@/lib/format";
+import { GrnWorkspace } from "@/components/GrnWorkspace";
+import { QualityReturnsWorkspace } from "@/components/QualityReturnsWorkspace";
 
 interface InventoryGrnProps {
   role: Role;
@@ -32,13 +44,150 @@ interface InventoryGrnProps {
   onAskCopilot: (prompt: string) => void;
 }
 
-const TOLERANCE_PCT = 5;
-const RECEIVABLE = new Set(["APPROVED", "PARTIALLY_RECEIVED"]);
-const GRN_ROLES: Role[] = ["Storekeeper", "Manager", "Admin"];
+interface PieSlice {
+  label: string;
+  value: number;
+  color: string;
+  filterKey?: string;
+}
 
-interface LineDraft {
-  received: number;
-  rejected: number;
+const CATEGORY_COLORS = [
+  "#4f46e5",
+  "#0ea5e9",
+  "#10b981",
+  "#f59e0b",
+  "#ec4899",
+  "#64748b",
+];
+
+function PieChartCard({
+  title,
+  subtitle,
+  slices,
+  activeFilter,
+  onSelectSlice,
+}: {
+  title: string;
+  subtitle: string;
+  slices: PieSlice[];
+  activeFilter?: string;
+  onSelectSlice?: (key: string) => void;
+}) {
+  const total = slices.reduce((s, sl) => s + sl.value, 0);
+  const radius = 56;
+  const cx = 70;
+  const cy = 70;
+
+  let cumulative = 0;
+  const paths = slices
+    .filter((sl) => sl.value > 0)
+    .map((sl) => {
+      const startAngle = (cumulative / Math.max(1, total)) * Math.PI * 2 - Math.PI / 2;
+      cumulative += sl.value;
+      const endAngle = (cumulative / Math.max(1, total)) * Math.PI * 2 - Math.PI / 2;
+      const largeArc = endAngle - startAngle > Math.PI ? 1 : 0;
+
+      // Handle 100% single-slice circle cleanly
+      if (sl.value === total && total > 0) {
+        return { ...sl, isFull: true, d: "" };
+      }
+      const x1 = cx + radius * Math.cos(startAngle);
+      const y1 = cy + radius * Math.sin(startAngle);
+      const x2 = cx + radius * Math.cos(endAngle);
+      const y2 = cy + radius * Math.sin(endAngle);
+      const d = `M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+      return { ...sl, isFull: false, d };
+    });
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+      <div className="mb-3">
+        <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+        <p className="text-[11px] text-slate-500">{subtitle}</p>
+      </div>
+      {total === 0 ? (
+        <div className="flex h-36 items-center justify-center text-xs text-slate-400">No stock data</div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-5">
+          <svg width="140" height="140" viewBox="0 0 140 140" className="shrink-0">
+            {paths.map((p) =>
+              p.isFull ? (
+                <circle
+                  key={p.label}
+                  cx={cx}
+                  cy={cy}
+                  r={radius}
+                  fill={p.color}
+                  className={onSelectSlice ? "cursor-pointer transition hover:opacity-85" : ""}
+                  onClick={() => p.filterKey && onSelectSlice?.(p.filterKey)}
+                />
+              ) : (
+                <path
+                  key={p.label}
+                  d={p.d}
+                  fill={p.color}
+                  stroke="#fff"
+                  strokeWidth="1.5"
+                  className={onSelectSlice ? "cursor-pointer transition hover:opacity-85" : ""}
+                  onClick={() => p.filterKey && onSelectSlice?.(p.filterKey)}
+                />
+              )
+            )}
+            <circle cx={cx} cy={cy} r={28} fill="#ffffff" />
+            <text
+              x={cx}
+              y={cy - 2}
+              textAnchor="middle"
+              className="fill-slate-900 text-xs font-extrabold"
+            >
+              {total.toLocaleString()}
+            </text>
+            <text
+              x={cx}
+              y={cy + 11}
+              textAnchor="middle"
+              className="fill-slate-400 text-[9px] font-semibold uppercase"
+            >
+              Total
+            </text>
+          </svg>
+
+          <div className="min-w-[160px] flex-1 space-y-1.5">
+            {slices.map((sl) => {
+              const pct = total > 0 ? ((sl.value / total) * 100).toFixed(1) : "0.0";
+              const isSelected = activeFilter && sl.filterKey === activeFilter;
+              return (
+                <button
+                  key={sl.label}
+                  type="button"
+                  disabled={!onSelectSlice || !sl.filterKey}
+                  onClick={() => sl.filterKey && onSelectSlice?.(sl.filterKey)}
+                  className={`flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-xs transition ${
+                    isSelected
+                      ? "bg-indigo-50 font-bold text-indigo-900 ring-1 ring-indigo-300"
+                      : onSelectSlice && sl.filterKey
+                      ? "hover:bg-slate-50"
+                      : "cursor-default"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: sl.color }}
+                    />
+                    <span className="truncate text-slate-700">{sl.label}</span>
+                  </span>
+                  <span className="ml-2 shrink-0 font-mono text-[11px] text-slate-600">
+                    {sl.value.toLocaleString()} ({pct}%)
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function InventoryGrn({
@@ -51,85 +200,214 @@ export function InventoryGrn({
   onAskCopilot,
 }: InventoryGrnProps) {
   const showCost = canRoleViewCost(role);
-  const canReceive = GRN_ROLES.includes(role);
 
+  const [sectionTab, setSectionTab] = useState<"stock" | "grn" | "qc">("stock");
   const [stock, setStock] = useState<ERPItem[]>(items);
   const [query, setQuery] = useState("");
-  const [lowOnly, setLowOnly] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
+  const [healthFilter, setHealthFilter] = useState<"ALL" | "HEALTHY" | "LOW" | "OUT">("ALL");
   const [loadingStock, setLoadingStock] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [isGrnOpen, setIsGrnOpen] = useState(false);
+  const [pageSize, setPageSize] = useState(25);
+  const [dbCategories, setDbCategories] = useState<CategoryRecord[]>([]);
+  const [itemModalOpen, setItemModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<ERPItem | null>(null);
+  const [catPickerOpen, setCatPickerOpen] = useState(false);
+  const [savingItem, setSavingItem] = useState(false);
+  const [itemFeedback, setItemFeedback] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [newTierLabel, setNewTierLabel] = useState("");
+  const [newTierPrice, setNewTierPrice] = useState<number>(0);
+  const [itemForm, setItemForm] = useState({
+    sku: "",
+    name: "",
+    category: "General",
+    unit_cost: 0,
+    sale_price: 0,
+    extra_prices_json: [] as ItemPriceTier[],
+    stock_qty: 0,
+    reorder_point: 10,
+    safety_stock: 5,
+  });
 
-  const [orders, setOrders] = useState<PurchaseOrderRow[]>([]);
-  const [poForbidden, setPoForbidden] = useState(false);
-  const [poId, setPoId] = useState<number | null>(null);
-  const [drafts, setDrafts] = useState<Record<number, LineDraft>>({});
-  const [notes, setNotes] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{
-    tone: "success" | "error";
-    text: string;
-    overTolerance?: boolean;
-  } | null>(null);
+  const canEditItems = role !== "Cashier";
 
-  const skuById = useMemo(() => new Map(stock.map((i) => [i.id, i])), [stock]);
-
-  const loadAll = useCallback(async () => {
+  const loadStock = useCallback(async () => {
     setLoadingStock(true);
-    const [stockRes, poRes] = await Promise.all([fetchStockItems(token, role), fetchPurchaseOrders(token)]);
+    const [stockRes, catRes] = await Promise.all([
+      fetchStockItems(token, role),
+      fetchPoCategories(token),
+    ]);
     setStock(stockRes.items);
-    setOrders(poRes.orders);
-    setPoForbidden(Boolean(poRes.forbidden));
+    if (catRes.categories) setDbCategories(catRes.categories);
     setLoadingStock(false);
   }, [token, role]);
 
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
-
-  const selectedPo = useMemo(() => orders.find((o) => o.id === poId) || null, [orders, poId]);
-  const receivable = useMemo(() => orders.filter((o) => RECEIVABLE.has(o.status)), [orders]);
-
-  const selectPo = (id: number | null, presetFirstLineQty?: number) => {
-    setPoId(id);
-    setResult(null);
-    const po = orders.find((o) => o.id === id);
-    const next: Record<number, LineDraft> = {};
-    (po?.lines || []).forEach((ln, idx) => {
-      next[ln.item_id] = {
-        received: idx === 0 && presetFirstLineQty !== undefined ? presetFirstLineQty : ln.ordered_qty,
-        rejected: 0,
-      };
-    });
-    setDrafts(next);
+  const openItemModal = (it: ERPItem | null) => {
+    setEditingItem(it);
+    setItemFeedback(null);
+    setNewTierLabel("");
+    setNewTierPrice(0);
+    if (it) {
+      setItemForm({
+        sku: it.sku,
+        name: it.name,
+        category: it.category || "General",
+        unit_cost: Number(it.unit_cost ?? 0),
+        sale_price: Number(it.sale_price ?? 0),
+        extra_prices_json: Array.isArray(it.extra_prices_json)
+          ? it.extra_prices_json.map((t) => ({ label: t.label, price: Number(t.price) }))
+          : [],
+        stock_qty: Number(it.stock_qty ?? 0),
+        reorder_point: Number(it.reorder_point ?? 10),
+        safety_stock: Number(it.safety_stock ?? 5),
+      });
+    } else {
+      setItemForm({
+        sku: "",
+        name: "",
+        category: "General",
+        unit_cost: 0,
+        sale_price: 0,
+        extra_prices_json: [],
+        stock_qty: 0,
+        reorder_point: 10,
+        safety_stock: 5,
+      });
+    }
+    setItemModalOpen(true);
   };
 
-  const applyPo402Preset = () => {
-    const po = orders.find((o) => o.id === 402);
-    if (!po) {
-      setResult({
-        tone: "error",
-        text: "PO-402 is not available in this tenant (or you lack PO access). Ask the Copilot to explain the W2 rule instead.",
-      });
+  const handleSaveItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemForm.sku.trim() || !itemForm.name.trim()) {
+      setItemFeedback({ tone: "error", text: "SKU and Item Name are required." });
       return;
     }
-    selectPo(402, 110);
-    setIsGrnOpen(true);
+    setSavingItem(true);
+    const res =
+      editingItem && editingItem.id != null
+        ? await updateStockItem(token, editingItem.id, itemForm)
+        : await createStockItem(token, itemForm);
+    setSavingItem(false);
+    if (!res.ok) {
+      setItemFeedback({ tone: "error", text: res.errorMessage || "Failed to save item." });
+      return;
+    }
+    setItemModalOpen(false);
+    setItemFeedback({
+      tone: "success",
+      text: `Item '${itemForm.sku.toUpperCase()}' ${editingItem ? "updated" : "created"} successfully.`,
+    });
+    await loadStock();
+    if (onWorkflowCompleted) await onWorkflowCompleted();
   };
+
+  const handleDeleteItem = async (it: ERPItem) => {
+    if (it.id == null) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Delete item '${it.sku} — ${it.name}'?`)
+    ) {
+      return;
+    }
+    const res = await deleteStockItem(token, it.id);
+    if (!res.ok) {
+      setItemFeedback({ tone: "error", text: res.errorMessage || "Could not delete item." });
+      return;
+    }
+    setItemFeedback({ tone: "success", text: `Item '${it.sku}' deleted.` });
+    await loadStock();
+    if (onWorkflowCompleted) await onWorkflowCompleted();
+  };
+
+  useEffect(() => {
+    void loadStock();
+  }, [loadStock]);
+
+  // Keep synced when parent items update
+  useEffect(() => {
+    if (items.length > 0 && stock.length === 0) {
+      setStock(items);
+    }
+  }, [items, stock.length]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const it of stock) {
+      if (it.category) set.add(it.category);
+    }
+    return ["ALL", ...Array.from(set).sort()];
+  }, [stock]);
+
+  // KPI & Pie chart aggregations
+  const metrics = useMemo(() => {
+    let healthy = 0;
+    let low = 0;
+    let out = 0;
+    let totalUnits = 0;
+    let totalValue = 0;
+    const byCat = new Map<string, number>();
+
+    for (const it of stock) {
+      totalUnits += it.stock_qty;
+      if (showCost && it.unit_cost !== undefined) {
+        totalValue += it.stock_qty * it.unit_cost;
+      } else {
+        totalValue += it.stock_qty * it.sale_price;
+      }
+      if (it.stock_qty <= 0) out += 1;
+      else if (it.stock_qty <= it.reorder_point) low += 1;
+      else healthy += 1;
+
+      const cat = it.category || "Uncategorized";
+      byCat.set(cat, (byCat.get(cat) || 0) + Math.max(0, it.stock_qty));
+    }
+
+    const sortedCats = Array.from(byCat.entries()).sort((a, b) => b[1] - a[1]);
+    const top5 = sortedCats.slice(0, 5);
+    const restSum = sortedCats.slice(5).reduce((s, [, v]) => s + v, 0);
+    const catSlices: PieSlice[] = top5.map(([name, val], i) => ({
+      label: name,
+      value: val,
+      color: CATEGORY_COLORS[i % CATEGORY_COLORS.length],
+      filterKey: name,
+    }));
+    if (restSum > 0) {
+      catSlices.push({
+        label: "Other Categories",
+        value: restSum,
+        color: CATEGORY_COLORS[5],
+      });
+    }
+
+    const healthSlices: PieSlice[] = [
+      { label: "Healthy Stock", value: healthy, color: "#10b981", filterKey: "HEALTHY" },
+      { label: "Low Stock", value: low, color: "#f59e0b", filterKey: "LOW" },
+      { label: "Out of Stock", value: out, color: "#ef4444", filterKey: "OUT" },
+    ];
+
+    return { healthy, low, out, totalUnits, totalValue, catSlices, healthSlices };
+  }, [stock, showCost]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return stock.filter((i) => {
-      if (lowOnly && i.stock_qty > i.reorder_point) return false;
+      if (categoryFilter !== "ALL" && i.category !== categoryFilter) return false;
+      if (healthFilter === "OUT" && i.stock_qty > 0) return false;
+      if (healthFilter === "LOW" && (i.stock_qty <= 0 || i.stock_qty > i.reorder_point)) return false;
+      if (healthFilter === "HEALTHY" && i.stock_qty <= i.reorder_point) return false;
       if (!q) return true;
-      return i.sku.toLowerCase().includes(q) || i.name.toLowerCase().includes(q);
+      return (
+        i.sku.toLowerCase().includes(q) ||
+        i.name.toLowerCase().includes(q) ||
+        i.category.toLowerCase().includes(q)
+      );
     });
-  }, [stock, query, lowOnly]);
+  }, [stock, query, categoryFilter, healthFilter]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [query, lowOnly, pageSize]);
+  }, [query, categoryFilter, healthFilter, pageSize]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const paginatedItems = useMemo(() => {
@@ -137,481 +415,696 @@ export function InventoryGrn({
     return filtered.slice(start, start + pageSize);
   }, [filtered, currentPage, pageSize]);
 
-  const lineView = (selectedPo?.lines || []).map((ln) => {
-    const d = drafts[ln.item_id] || { received: ln.ordered_qty, rejected: 0 };
-    const accepted = Math.max(0, d.received - d.rejected);
-    const maxAllowed = Math.floor(ln.ordered_qty * (1 + TOLERANCE_PCT / 100) + 1e-9);
-    return { ln, d, accepted, maxAllowed, over: accepted > maxAllowed };
-  });
-  const anyOver = lineView.some((l) => l.over);
-
-  const submit = async () => {
-    if (!selectedPo) return;
-    setSubmitting(true);
-    setResult(null);
-    const res = await createGrn(token, {
-      po_id: selectedPo.id,
-      notes,
-      lines: lineView.map((l) => ({
-        item_id: l.ln.item_id,
-        received_qty: l.d.received,
-        rejected_qty: l.d.rejected,
-      })),
-    });
-    setSubmitting(false);
-    if (res.ok) {
-      const variance = Number((res.data as { variance_pct?: number })?.variance_pct ?? 0);
-      setResult({
-        tone: "success",
-        text: `GRN #${String((res.data as { id?: number })?.id ?? "")} recorded against PO-${selectedPo.id} (variance ${variance.toFixed(
-          2
-        )}%).`,
-      });
-      await loadAll();
-      if (onWorkflowCompleted) await onWorkflowCompleted();
-    } else {
-      setResult({
-        tone: "error",
-        text: res.errorMessage || "GRN could not be saved.",
-        overTolerance: res.errorDetail?.error_code === "GRN_OVER_RECEIPT_TOLERANCE",
-      });
-    }
-  };
-
   return (
-    <div className={`relative transition-all duration-300 ${isGrnOpen ? "grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]" : "flex items-start gap-4"}`}>
-      {/* Stock table */}
-      <section className={`zx-card overflow-hidden transition-all duration-300 ${!isGrnOpen ? "flex-1 min-w-0" : ""}`} aria-label="Inventory stock">
-        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-          <h2 className="mr-auto text-sm font-semibold text-slate-900">
-            Inventory stock <span className="ml-1 font-normal text-slate-500 tabular-nums">({filtered.length})</span>
-          </h2>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search SKU or name"
-              aria-label="Search stock"
-              className="zx-input w-52 py-1.5 pl-8"
-            />
-          </div>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
-            <input
-              type="checkbox"
-              checked={lowOnly}
-              onChange={(e) => setLowOnly(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-slate-300 text-brand"
-            />
-            Low stock only
-          </label>
-          <button type="button" onClick={() => void loadAll()} className="zx-btn-ghost py-1.5" disabled={loadingStock}>
-            <RefreshCw className={`h-4 w-4 ${loadingStock ? "animate-spin" : ""}`} />
-            Refresh
+    <div className="space-y-4">
+      {/* Top Section Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSectionTab("stock")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              sectionTab === "stock"
+                ? "bg-slate-900 text-white shadow-sm"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            Stock Overview &amp; Analytics
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab("grn")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              sectionTab === "grn"
+                ? "bg-slate-900 text-white shadow-sm"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <PackageCheck className="h-3.5 w-3.5" />
+            GRN Receiving &amp; Quick GRN
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab("qc")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              sectionTab === "qc"
+                ? "bg-rose-700 text-white shadow-sm"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            Quality Check &amp; Returns
           </button>
         </div>
-        <div className="max-h-[620px] overflow-y-auto overflow-x-hidden">
-          <table className="w-full table-fixed">
-            <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_theme(colors.slate.200)]">
-              <tr className="h-10">
-                <th className="zx-th w-[13%]">SKU</th>
-                <th className="zx-th w-[23%]">Item</th>
-                <th className="zx-th w-[14%]">Category</th>
-                <th className="zx-th w-[7%] text-right">On hand</th>
-                <th className="zx-th w-[7%] text-right">Reorder</th>
-                <th className="zx-th w-[7%] text-right">Safety</th>
-                <th className="zx-th w-[11%]">Price</th>
-                {showCost ? <th className="zx-th w-[11%]">Unit cost</th> : null}
-                <th className={`zx-th ${showCost ? "w-[7%]" : "w-[18%]"} text-center`}>Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {paginatedItems.map((it) => {
-                const st = stockStatus(it);
-                return (
-                  <tr key={it.id} className="group h-12 hover:bg-slate-50/70">
-                    <td className="zx-td font-mono text-xs font-semibold text-slate-900 truncate" title={it.sku}>{it.sku}</td>
-                    <td className="zx-td font-medium text-slate-800" title={it.name}>
-                      <div className="marquee-container" title={it.name}>
-                        <span className="marquee-content">{it.name}</span>
-                      </div>
-                    </td>
-                    <td className="zx-td text-slate-500 truncate" title={it.category}>{it.category}</td>
-                    <td className="zx-td text-right tabular-nums font-semibold">{it.stock_qty}</td>
-                    <td className="zx-td text-right tabular-nums text-slate-500">{it.reorder_point}</td>
-                    <td className="zx-td text-right tabular-nums text-slate-500">{it.safety_stock}</td>
-                    <td className="zx-td tabular-nums font-medium">{formatCurrency(it.sale_price)}</td>
-                    {showCost ? (
-                      <td className="zx-td tabular-nums text-slate-600">
-                        {it.unit_cost !== undefined ? formatCurrency(it.unit_cost) : "—"}
-                      </td>
-                    ) : null}
-                    <td className="zx-td">
-                      <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 whitespace-nowrap ${st.className}`}>
-                        {st.label}
-                      </span>
-                    </td>
+
+        <button
+          type="button"
+          onClick={() => void loadStock()}
+          disabled={loadingStock}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loadingStock ? "animate-spin" : ""}`} />
+          Refresh Stock
+        </button>
+      </div>
+
+      {sectionTab === "qc" ? (
+        <QualityReturnsWorkspace
+          role={role}
+          token={token}
+          isOnline={isOnline}
+          isOnboardingLocked={isOnboardingLocked}
+          items={stock}
+          onRefreshAll={async () => {
+            await loadStock();
+            if (onWorkflowCompleted) await onWorkflowCompleted();
+          }}
+        />
+      ) : sectionTab === "grn" ? (
+        <GrnWorkspace
+          role={role}
+          token={token}
+          isOnline={isOnline}
+          isOnboardingLocked={isOnboardingLocked}
+          items={stock}
+          onRefreshAll={async () => {
+            await loadStock();
+            if (onWorkflowCompleted) await onWorkflowCompleted();
+          }}
+          onAskCopilot={onAskCopilot}
+        />
+      ) : (
+        <div className="space-y-4">
+          {/* KPI Summary Cards */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                <span>TOTAL SKUS</span>
+                <Boxes className="h-4 w-4 text-indigo-500" />
+              </div>
+              <div className="mt-1.5 text-2xl font-extrabold text-slate-900">{stock.length}</div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                <span>UNITS ON HAND</span>
+                <PackageCheck className="h-4 w-4 text-emerald-500" />
+              </div>
+              <div className="mt-1.5 text-2xl font-extrabold text-slate-900">
+                {metrics.totalUnits.toLocaleString()}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-xs">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-amber-800">
+                <span>LOW STOCK</span>
+                <AlertTriangle className="h-4 w-4 text-amber-600" />
+              </div>
+              <div className="mt-1.5 text-2xl font-extrabold text-amber-900">{metrics.low}</div>
+            </div>
+            <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-4 shadow-xs">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-rose-800">
+                <span>OUT OF STOCK</span>
+                <PackageX className="h-4 w-4 text-rose-600" />
+              </div>
+              <div className="mt-1.5 text-2xl font-extrabold text-rose-900">{metrics.out}</div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs col-span-2 lg:col-span-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                <span>{showCost ? "COST VALUE" : "RETAIL VALUE"}</span>
+                <Wallet className="h-4 w-4 text-sky-500" />
+              </div>
+              <div className="mt-1.5 truncate text-lg font-extrabold text-slate-900">
+                {formatCurrency(metrics.totalValue)}
+              </div>
+            </div>
+          </div>
+
+          {/* Pie Charts Row */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <PieChartCard
+              title="Stock Health Distribution"
+              subtitle="Click any slice or legend item to filter the stock table below"
+              slices={metrics.healthSlices}
+              activeFilter={healthFilter}
+              onSelectSlice={(key) => {
+                const k = key as "HEALTHY" | "LOW" | "OUT";
+                setHealthFilter((prev) => (prev === k ? "ALL" : k));
+              }}
+            />
+            <PieChartCard
+              title="Units on Hand by Category"
+              subtitle="Click a category to filter inventory items"
+              slices={metrics.catSlices}
+              activeFilter={categoryFilter}
+              onSelectSlice={(key) =>
+                setCategoryFilter((prev) => (prev === key ? "ALL" : key))
+              }
+            />
+          </div>
+
+          {/* Organized Stock Table */}
+          {itemFeedback && (
+            <div
+              className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-medium ${
+                itemFeedback.tone === "success"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  : "border-rose-200 bg-rose-50 text-rose-900"
+              }`}
+            >
+              <span>{itemFeedback.text}</span>
+              <button type="button" onClick={() => setItemFeedback(null)} className="ml-3 underline">
+                Dismiss
+              </button>
+            </div>
+          )}
+          <section className="zx-card overflow-hidden" aria-label="Inventory stock">
+            <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+              <h2 className="mr-auto text-sm font-semibold text-slate-900">
+                Inventory Stock{" "}
+                <span className="ml-1 font-normal text-slate-500 tabular-nums">
+                  ({filtered.length})
+                </span>
+              </h2>
+              {canEditItems && !isOnboardingLocked && (
+                <button
+                  type="button"
+                  onClick={() => openItemModal(null)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Item
+                </button>
+              )}
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search SKU, name, category..."
+                  className="zx-input w-56 py-1.5 pl-8 text-xs"
+                />
+              </div>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="zx-input py-1.5 text-xs"
+                aria-label="Filter by category"
+              >
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c === "ALL" ? "All Categories" : c}
+                  </option>
+                ))}
+              </select>
+              <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                {(["ALL", "HEALTHY", "LOW", "OUT"] as const).map((hf) => (
+                  <button
+                    key={hf}
+                    type="button"
+                    onClick={() => setHealthFilter(hf)}
+                    className={`rounded-lg px-2.5 py-1 transition ${
+                      healthFilter === hf
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:bg-white"
+                    }`}
+                  >
+                    {hf}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="max-h-[560px] overflow-x-auto overflow-y-auto">
+              <table className="w-full min-w-[780px] border-collapse text-xs">
+                <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_theme(colors.slate.200)]">
+                  <tr className="h-10">
+                    <th className="zx-th">SKU</th>
+                    <th className="zx-th">Item</th>
+                    <th className="zx-th">Category</th>
+                    <th className="zx-th text-right">On Hand</th>
+                    <th className="zx-th text-right">Reorder</th>
+                    <th className="zx-th text-right">Safety</th>
+                    <th className="zx-th text-right">Sale Price</th>
+                    {showCost && <th className="zx-th text-right">Unit Cost</th>}
+                    <th className="zx-th text-center">Status</th>
+                    {canEditItems && <th className="zx-th text-right">Actions</th>}
                   </tr>
-                );
-              })}
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="zx-td py-10 text-center text-slate-500">
-                    No items match the current filters.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination Bar styled matching attached reference with system brand colors */}
-        {filtered.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line bg-white px-4 py-3 text-xs text-slate-600">
-            {/* Left: 1-05 of 18 items */}
-            <div className="font-medium text-slate-600">
-              {`${(currentPage - 1) * pageSize + 1}-${String(
-                Math.min(currentPage * pageSize, filtered.length)
-              ).padStart(2, "0")} of ${filtered.length} items`}
-            </div>
-
-            {/* Center: First, Prev, Numbers, Next, Last */}
-            <div className="flex items-center gap-1.5">
-              {/* << First Page */}
-              <button
-                type="button"
-                disabled={currentPage <= 1}
-                onClick={() => setCurrentPage(1)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand text-white shadow-sm transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-                title="First Page"
-              >
-                <ChevronsLeft className="h-3.5 w-3.5" />
-              </button>
-
-              {/* < Previous Page */}
-              <button
-                type="button"
-                disabled={currentPage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand text-white shadow-sm transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-                title="Previous Page"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-
-              {/* Page numbers */}
-              {Array.from({ length: totalPages }, (_, i) => i + 1)
-                .filter((p) => {
-                  if (totalPages <= 7) return true;
-                  return Math.abs(p - currentPage) <= 2 || p === 1 || p === totalPages;
-                })
-                .map((p, idx, arr) => {
-                  const prev = arr[idx - 1];
-                  const showEllipsis = prev && p - prev > 1;
-                  const isActive = p === currentPage;
-                  return (
-                    <React.Fragment key={p}>
-                      {showEllipsis && <span className="px-1 text-slate-400">…</span>}
-                      <button
-                        type="button"
-                        onClick={() => setCurrentPage(p)}
-                        className={`flex h-7 min-w-[28px] items-center justify-center rounded-lg px-2 text-xs font-semibold transition ${
-                          isActive
-                            ? "bg-brand text-white shadow-sm"
-                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                        }`}
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {paginatedItems.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={(showCost ? 9 : 8) + (canEditItems ? 1 : 0)}
+                        className="py-10 text-center text-xs text-slate-400"
                       >
-                        {p}
-                      </button>
-                    </React.Fragment>
-                  );
-                })}
-
-              {/* > Next Page */}
-              <button
-                type="button"
-                disabled={currentPage >= totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand text-white shadow-sm transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-                title="Next Page"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-
-              {/* >> Last Page */}
-              <button
-                type="button"
-                disabled={currentPage >= totalPages}
-                onClick={() => setCurrentPage(totalPages)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand text-white shadow-sm transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-                title="Last Page"
-              >
-                <ChevronsRight className="h-3.5 w-3.5" />
-              </button>
+                        No inventory items match the selected filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedItems.map((it) => {
+                      const st = stockStatus(it);
+                      return (
+                        <tr key={it.id} className="h-11 hover:bg-slate-50/70">
+                          <td className="zx-td font-mono text-xs font-semibold text-slate-900">
+                            {it.sku}
+                          </td>
+                          <td className="zx-td font-medium text-slate-800">{it.name}</td>
+                          <td className="zx-td text-slate-500">{it.category}</td>
+                          <td className="zx-td text-right font-mono font-semibold">{it.stock_qty}</td>
+                          <td className="zx-td text-right font-mono text-slate-500">{it.reorder_point}</td>
+                          <td className="zx-td text-right font-mono text-slate-500">{it.safety_stock}</td>
+                          <td className="zx-td text-right font-mono font-medium">
+                            <div>{formatCurrency(it.sale_price)}</div>
+                            {it.extra_prices_json && it.extra_prices_json.length > 0 && (
+                              <div className="text-[10px] font-semibold text-indigo-600">
+                                +{it.extra_prices_json.length} tier{it.extra_prices_json.length > 1 ? "s" : ""}
+                              </div>
+                            )}
+                          </td>
+                          {showCost && (
+                            <td className="zx-td text-right font-mono text-slate-600">
+                              {it.unit_cost !== undefined ? formatCurrency(it.unit_cost) : "—"}
+                            </td>
+                          )}
+                          <td className="zx-td text-center">
+                            <span
+                              className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${st.className}`}
+                            >
+                              {st.label}
+                            </span>
+                          </td>
+                          {canEditItems && (
+                            <td className="zx-td text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isOnboardingLocked}
+                                  onClick={() => openItemModal(it)}
+                                  title="Edit full item details"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                                >
+                                  <Edit3 className="h-3 w-3" /> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isOnboardingLocked}
+                                  onClick={() => void handleDeleteItem(it)}
+                                  title="Delete item"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-40"
+                                >
+                                  <Trash2 className="h-3 w-3" /> Del
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
 
-            {/* Right: Items per page dropdown */}
-            <div className="flex items-center gap-2">
-              <div className="relative inline-flex items-center">
+            {/* Pagination Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+              <div className="flex items-center gap-2">
+                <span>Rows per page:</span>
                 <select
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="appearance-none rounded-lg bg-brand py-1 pl-3 pr-7 text-xs font-semibold text-white shadow-sm outline-none transition hover:bg-brand-dark focus:ring-2 focus:ring-brand/30"
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
                 >
-                  <option value={5} className="bg-white text-slate-800">5</option>
-                  <option value={10} className="bg-white text-slate-800">10</option>
-                  <option value={15} className="bg-white text-slate-800">15</option>
-                  <option value={25} className="bg-white text-slate-800">25</option>
-                  <option value={50} className="bg-white text-slate-800">50</option>
+                  {[10, 25, 50, 100].map((sz) => (
+                    <option key={sz} value={sz}>
+                      {sz}
+                    </option>
+                  ))}
                 </select>
-                <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-white" />
               </div>
-              <span className="text-xs text-slate-600">Items per page</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage(1)}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 disabled:opacity-40"
+                >
+                  <ChevronsLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="px-2 font-mono text-xs">
+                  Page {currentPage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 disabled:opacity-40"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage(totalPages)}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 disabled:opacity-40"
+                >
+                  <ChevronsRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
-        ) : null}
-        {!showCost ? (
-          <div className="flex items-center gap-2 border-t border-line bg-slate-50 px-4 py-2 text-[11px] text-slate-500">
-            <Lock className="h-3.5 w-3.5" /> Unit cost is hidden for the {role} role (RBAC).
-          </div>
-        ) : null}
-      </section>
+          </section>
+        </div>
+      )}
 
-      {/* GRN panel or Collapsed Bookmark Tab */}
-      {isGrnOpen ? (
-        <section className="zx-card self-start shadow-sm transition-all animate-in fade-in duration-200" aria-label="Goods receipt note">
-          <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-            <PackageCheck className="h-4 w-4 text-brand" />
-            <h2 className="text-sm font-semibold text-slate-900">Goods receipt (GRN)</h2>
-            <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
-              ±{TOLERANCE_PCT}% tolerance
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsGrnOpen(false)}
-              className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-              title="Collapse GRN Panel"
-            >
-              <PanelRightClose className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="space-y-4 p-4">
-            {poForbidden || role === "Cashier" ? (
-              <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
-                <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-                Purchase orders and goods receipts are not available to the {role} role.
-              </div>
-            ) : !isOnline ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                Offline demo mode — connect to the API to receive goods. You can still ask the Copilot about the
-                W2 over-receipt rule.
-              </div>
-            ) : (
-              <>
-                <div>
-                  <label htmlFor="po-select" className="zx-label">
-                    Purchase order
-                  </label>
-                  <div className="mt-1 flex gap-2">
-                    <select
-                      id="po-select"
-                      className="zx-input"
-                      value={poId ?? ""}
-                      onChange={(e) => selectPo(e.target.value ? Number(e.target.value) : null)}
-                    >
-                      <option value="">Select a receivable PO…</option>
-                      {receivable.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          PO-{o.id} · {o.status.replace("_", " ")} · {o.lines.length} line
-                          {o.lines.length === 1 ? "" : "s"}
-                        </option>
-                      ))}
-                    </select>
-                    <button type="button" onClick={applyPo402Preset} className="zx-btn-ghost whitespace-nowrap text-xs">
-                      PO-402 · 110 units
-                    </button>
-                  </div>
-                  {receivable.length === 0 ? (
-                    <p className="mt-1.5 text-xs text-slate-500">No APPROVED / PARTIALLY_RECEIVED POs found.</p>
-                  ) : null}
-                </div>
-
-                {selectedPo ? (
-                  <div className="space-y-3">
-                    <div className="overflow-x-auto rounded-lg border border-line">
-                      <table className="min-w-full">
-                        <thead className="bg-slate-50">
-                          <tr>
-                            <th className="zx-th">SKU</th>
-                            <th className="zx-th text-right">Ordered</th>
-                            <th className="zx-th text-right">Max</th>
-                            <th className="zx-th text-right">Received</th>
-                            <th className="zx-th text-right">Rejected</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-line">
-                          {lineView.map(({ ln, d, maxAllowed, over, accepted }) => (
-                            <tr key={ln.item_id} className={over ? "bg-rose-50/60" : ""}>
-                              <td className="zx-td font-mono text-xs font-semibold">
-                                {skuById.get(ln.item_id)?.sku || `item-${ln.item_id}`}
-                              </td>
-                              <td className="zx-td text-right tabular-nums">{ln.ordered_qty}</td>
-                              <td className="zx-td text-right tabular-nums text-slate-500">{maxAllowed}</td>
-                              <td className="zx-td text-right">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  aria-label={`Received quantity for item ${ln.item_id}`}
-                                  value={d.received}
-                                  disabled={!canReceive}
-                                  onChange={(e) =>
-                                    setDrafts((p) => ({
-                                      ...p,
-                                      [ln.item_id]: { ...d, received: Math.max(0, Number(e.target.value) || 0) },
-                                    }))
-                                  }
-                                  className={`w-20 rounded-md border px-2 py-1 text-right text-sm tabular-nums focus:outline-none ${over ? "border-rose-400 text-rose-700" : "border-slate-300"
-                                    }`}
-                                />
-                                <div
-                                  className={`mt-0.5 text-[10px] tabular-nums ${over ? "text-rose-600" : "text-slate-400"}`}
-                                >
-                                  accepted {accepted}
-                                </div>
-                              </td>
-                              <td className="zx-td text-right">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  aria-label={`Rejected quantity for item ${ln.item_id}`}
-                                  value={d.rejected}
-                                  disabled={!canReceive}
-                                  onChange={(e) =>
-                                    setDrafts((p) => ({
-                                      ...p,
-                                      [ln.item_id]: { ...d, rejected: Math.max(0, Number(e.target.value) || 0) },
-                                    }))
-                                  }
-                                  className="w-16 rounded-md border border-slate-300 px-2 py-1 text-right text-sm tabular-nums focus:outline-none"
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {anyOver ? (
-                      <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                        Accepted quantity exceeds the {TOLERANCE_PCT}% over-receipt cap. Reject the excess units or
-                        request a PO line amendment — saving will be blocked by the server.
-                      </div>
-                    ) : null}
-
-                    <div>
-                      <label htmlFor="grn-notes" className="zx-label">
-                        Notes (optional)
-                      </label>
-                      <input
-                        id="grn-notes"
-                        className="zx-input mt-1"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder="Variance reason, delivery note…"
-                      />
-                    </div>
-
-                    {canReceive ? (
-                      <button
-                        type="button"
-                        className="zx-btn-primary w-full disabled:cursor-not-allowed disabled:opacity-50"
-                        disabled={submitting || isOnboardingLocked}
-                        title={
-                          isOnboardingLocked
-                            ? "Locked until Zentio Admin approves your business account."
-                            : undefined
-                        }
-                        onClick={() => void submit()}
-                      >
-                        {isOnboardingLocked ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <Lock className="h-3.5 w-3.5" /> Save Goods Receipt (Locked)
-                          </span>
-                        ) : submitting ? (
-                          "Saving…"
-                        ) : (
-                          "Save Goods Receipt"
-                        )}
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-                        <Lock className="h-4 w-4" /> Only Storekeeper, Manager and Admin can record a GRN.
-                      </div>
-                    )}
-                  </div>
-                ) : null}
-              </>
-            )}
-
-            {result ? (
-              <div
-                role="status"
-                className={`space-y-2 rounded-lg border p-3 text-sm ${result.tone === "success"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border-rose-200 bg-rose-50 text-rose-800"
-                  }`}
+      {/* Add / Edit Item Modal */}
+      {itemModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleSaveItem}
+            className="w-full max-w-xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                {editingItem ? `Edit Item: ${editingItem.sku}` : "Add New Inventory Item"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setItemModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
               >
-                <div className="flex items-start gap-2">
-                  {result.tone === "success" ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                  ) : (
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  )}
-                  <span className="break-words">{result.text}</span>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600">
+                  SKU *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={itemForm.sku}
+                  onChange={(e) => setItemForm((f) => ({ ...f, sku: e.target.value }))}
+                  placeholder="e.g. SKU-1001"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="relative">
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600">
+                  Category *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={itemForm.category}
+                  onFocus={() => setCatPickerOpen(true)}
+                  onBlur={() => setTimeout(() => setCatPickerOpen(false), 180)}
+                  onChange={(e) => {
+                    setItemForm((f) => ({ ...f, category: e.target.value }));
+                    setCatPickerOpen(true);
+                  }}
+                  placeholder="Search or enter category..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+                {catPickerOpen && (
+                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-40 overflow-y-auto rounded-xl border bg-white shadow-lg">
+                    {dbCategories
+                      .filter((c) =>
+                        c.name.toLowerCase().includes(itemForm.category.trim().toLowerCase())
+                      )
+                      .map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setItemForm((f) => ({ ...f, category: c.name }));
+                            setCatPickerOpen(false);
+                          }}
+                          className="block w-full px-3 py-1.5 text-left text-xs hover:bg-indigo-50"
+                        >
+                          {c.name}
+                        </button>
+                      ))}
+                    {itemForm.category.trim() &&
+                      !dbCategories.some(
+                        (c) => c.name.toLowerCase() === itemForm.category.trim().toLowerCase()
+                      ) && (
+                        <button
+                          type="button"
+                          onMouseDown={async (e) => {
+                            e.preventDefault();
+                            const res = await createPoCategory(token, {
+                              name: itemForm.category.trim(),
+                            });
+                            if (res.ok && res.category) {
+                              setItemForm((f) => ({ ...f, category: res.category!.name }));
+                              await loadStock();
+                            }
+                            setCatPickerOpen(false);
+                          }}
+                          className="flex w-full items-center gap-1 border-t bg-emerald-50 px-3 py-1.5 text-left text-xs font-semibold text-emerald-800"
+                        >
+                          <Plus className="h-3 w-3" /> Insert &quot;{itemForm.category.trim()}&quot;
+                        </button>
+                      )}
+                  </div>
+                )}
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600">
+                  Item Name / Description *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={itemForm.name}
+                  onChange={(e) => setItemForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="Full item name..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600">
+                  Unit Cost Price
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={itemForm.unit_cost}
+                  onChange={(e) =>
+                    setItemForm((f) => ({ ...f, unit_cost: Math.max(0, Number(e.target.value) || 0) }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600">
+                  Sale Price *
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  required
+                  value={itemForm.sale_price}
+                  onChange={(e) =>
+                    setItemForm((f) => ({ ...f, sale_price: Math.max(0, Number(e.target.value) || 0) }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              {/* Multiple Prices / Price Tiers Manager */}
+              <div className="sm:col-span-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase text-indigo-900">
+                    Multiple Prices / Price Tiers (Optional)
+                  </span>
+                  <span className="text-[10px] text-slate-500">
+                    Shown to cashier at POS Checkout
+                  </span>
                 </div>
-                {result.tone === "error" ? (
+                {itemForm.extra_prices_json.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      <span className="flex-1">Price Tier Name (e.g. Wholesale)</span>
+                      <span className="w-28 text-right">Tier Sale Price</span>
+                      <span className="w-16 text-center">Action</span>
+                    </div>
+                    {itemForm.extra_prices_json.map((tier, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={tier.label}
+                          onChange={(e) =>
+                            setItemForm((f) => ({
+                              ...f,
+                              extra_prices_json: f.extra_prices_json.map((t, i) =>
+                                i === idx ? { ...t, label: e.target.value } : t
+                              ),
+                            }))
+                          }
+                          placeholder="Tier Label (e.g. Wholesale)"
+                          className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={tier.price}
+                          onChange={(e) =>
+                            setItemForm((f) => ({
+                              ...f,
+                              extra_prices_json: f.extra_prices_json.map((t, i) =>
+                                i === idx ? { ...t, price: Math.max(0, Number(e.target.value) || 0) } : t
+                              ),
+                            }))
+                          }
+                          className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-right font-mono text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setItemForm((f) => ({
+                              ...f,
+                              extra_prices_json: f.extra_prices_json.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          title="Remove this price tier"
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-[1fr_112px_auto] sm:items-end">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                      New Price Tier Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={newTierLabel}
+                      onChange={(e) => setNewTierLabel(e.target.value)}
+                      placeholder="e.g. Wholesale, VIP"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                      Tier Sale Price *
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={newTierPrice}
+                      onChange={(e) => setNewTierPrice(Math.max(0, Number(e.target.value) || 0))}
+                      placeholder="0.00"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right font-mono text-xs"
+                    />
+                  </div>
                   <button
                     type="button"
-                    className="zx-btn-ghost text-xs"
-                    onClick={() =>
-                      onAskCopilot(
-                        "Why can't I save a GRN for PO-402 with 110 units when 100 were ordered?"
-                      )
-                    }
+                    onClick={() => {
+                      const lbl = newTierLabel.trim();
+                      if (!lbl) return;
+                      setItemForm((f) => ({
+                        ...f,
+                        extra_prices_json: [...f.extra_prices_json, { label: lbl, price: newTierPrice }],
+                      }));
+                      setNewTierLabel("");
+                      setNewTierPrice(0);
+                    }}
+                    className="inline-flex h-[30px] items-center justify-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700"
                   >
-                    <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-                    Ask AI Copilot why
+                    <Plus className="h-3 w-3" /> Add Price
                   </button>
-                ) : null}
+                </div>
               </div>
-            ) : null}
-          </div>
-        </section>
-      ) : (
-        /* Vertical Bookmark Tab on right */
-        <aside className="sticky top-6 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsGrnOpen(true)}
-            className="group flex flex-col items-center gap-3 rounded-l-xl border-y border-l border-indigo-200 bg-gradient-to-b from-indigo-50/90 to-white px-2.5 py-4 shadow-sm transition hover:border-indigo-400 hover:bg-white hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            title="Open Goods Receipt (GRN) panel"
-          >
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm transition group-hover:scale-105 group-hover:bg-indigo-700">
-              <PackageCheck className="h-4 w-4" />
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600">
+                  On-Hand Stock Qty
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={itemForm.stock_qty}
+                  onChange={(e) =>
+                    setItemForm((f) => ({
+                      ...f,
+                      stock_qty: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600">
+                    Reorder Pt
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={itemForm.reorder_point}
+                    onChange={(e) =>
+                      setItemForm((f) => ({
+                        ...f,
+                        reorder_point: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600">
+                    Safety Stk
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={itemForm.safety_stock}
+                    onChange={(e) =>
+                      setItemForm((f) => ({
+                        ...f,
+                        safety_stock: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs"
+                  />
+                </div>
+              </div>
             </div>
-            <div className="flex items-center justify-center py-2">
-              <span className="[writing-mode:vertical-lr] rotate-180 text-xs font-bold tracking-wider text-slate-800 transition group-hover:text-indigo-600">
-                Goods receipt (GRN)
-              </span>
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => setItemModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingItem}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {savingItem ? "Saving..." : editingItem ? "Update Item" : "Create Item"}
+              </button>
             </div>
-            <span className="rounded bg-indigo-100 px-1 py-0.5 text-[9px] font-bold text-indigo-700">
-              ±5%
-            </span>
-            <ChevronLeft className="h-3.5 w-3.5 text-slate-400 transition group-hover:translate-x-[-2px] group-hover:text-indigo-600" />
-          </button>
-        </aside>
+          </form>
+        </div>
       )}
     </div>
   );
