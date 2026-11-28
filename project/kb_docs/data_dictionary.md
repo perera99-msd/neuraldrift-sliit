@@ -237,6 +237,52 @@ Line items returned to a supplier on a return note.
 - `unit_cost`: unit cost at the time of return.
 - `reasons_json`: JSON array of per-line quality failure reasons.
 
+## Table: departments
+
+Organisational departments with optional department head linkage.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `name`: unique department name within the tenant.
+- `description`: optional department description.
+- `head_id`: optional foreign key to `employees.id`.
+- `created_at`: UTC timestamp when the department was created.
+
+## Table: attendance_records
+
+Daily attendance entries per employee with check-in/out times and status.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `employee_id`: foreign key to `employees.id`.
+- `date`: attendance date (unique per tenant and employee).
+- `check_in`: optional UTC check-in timestamp.
+- `check_out`: optional UTC check-out timestamp.
+- `status`: attendance status enum (`PRESENT`, `ABSENT`, `LATE`, `HALF_DAY`, `ON_LEAVE`).
+- `work_hours`: optional computed work duration in hours.
+- `notes`: optional attendance remarks.
+- `recorded_by`: foreign key to `employees.id` who recorded the entry.
+- `created_at`: UTC creation timestamp.
+- `updated_at`: UTC last-update timestamp.
+
+## Table: leave_requests
+
+Employee leave requests with Manager/Admin approval workflow.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `employee_id`: foreign key to `employees.id`.
+- `leave_type`: leave category enum (`ANNUAL`, `SICK`, `CASUAL`, `UNPAID`, `EMERGENCY`).
+- `start_date`: leave start date.
+- `end_date`: leave end date.
+- `days_count`: total requested leave days.
+- `reason`: optional leave justification.
+- `status`: approval status enum (`PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`).
+- `reviewer_id`: optional foreign key to `employees.id` who reviewed the request.
+- `decision_note`: optional reviewer note.
+- `created_at`: UTC creation timestamp.
+- `updated_at`: UTC last-update timestamp.
+
 ## Relationship Summary
 
 - `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.

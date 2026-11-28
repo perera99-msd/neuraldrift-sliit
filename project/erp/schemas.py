@@ -1,16 +1,20 @@
 """Pydantic v2 contracts for inter-agent messaging, blackboard state, and ERP APIs."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional
 import uuid
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .models import (
     AgentCaseStatus,
     ApprovalStatus,
+    AttendanceStatus,
     EmployeeRole,
+    EmploymentStatus,
+    LeaveStatus,
+    LeaveType,
     MovementType,
     PurchaseOrderStatus,
 )
@@ -999,3 +1003,203 @@ class StockAdjustmentCreate(BaseModel):
     item_id: Optional[int] = None
     qty_change: int
     reason_code: str = Field(min_length=1, max_length=120)
+
+
+# ===========================================================================
+# HR Module Schemas (Phase 2)
+# ===========================================================================
+
+
+class EmployeeHRBase(BaseModel):
+    """Shared HR profile fields for create/update payloads."""
+
+    full_name: Optional[str] = Field(default=None, max_length=200)
+    department: Optional[str] = Field(default=None, max_length=120)
+    job_title: Optional[str] = Field(default=None, max_length=120)
+    date_of_birth: Optional[date] = None
+    hire_date: Optional[date] = None
+    employment_status: Optional[EmploymentStatus] = EmploymentStatus.ACTIVE
+    # Sensitive — only written/read by Admin (enforced in router)
+    salary: Optional[float] = Field(default=None, ge=0.0)
+    national_id: Optional[str] = Field(default=None, max_length=64)
+    address: Optional[str] = None
+    emergency_contact_name: Optional[str] = Field(default=None, max_length=200)
+    emergency_contact_phone: Optional[str] = Field(default=None, max_length=64)
+
+
+class EmployeeHRCreate(EmployeeHRBase):
+    """Payload for creating a new employee account with an HR profile."""
+
+    username: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=6, max_length=128)
+    email: str = Field(default="", max_length=200)
+    masked_contact: str = Field(default="", max_length=120)
+    role: EmployeeRole = EmployeeRole.CASHIER
+    assigned_role: str = Field(default="", max_length=64)
+
+
+class EmployeeHRUpdate(EmployeeHRBase):
+    """Partial update payload for an employee HR profile — all fields optional."""
+
+    employment_status: Optional[EmploymentStatus] = None
+    role: Optional[EmployeeRole] = None
+    assigned_role: Optional[str] = Field(default=None, max_length=64)
+
+
+class EmployeeHRResponse(EmployeeHRBase):
+    """Full HR profile response, sensitive fields conditionally populated by RBAC."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    username: str
+    email: str
+    masked_contact: str
+    role: EmployeeRole
+    assigned_role: str
+
+
+# ---------------------------------------------------------------------------
+# Attendance
+# ---------------------------------------------------------------------------
+
+
+class AttendanceCreate(BaseModel):
+    """Payload to record a new daily attendance entry."""
+
+    employee_id: int
+    date: date
+    check_in: Optional[datetime] = None
+    check_out: Optional[datetime] = None
+    status: AttendanceStatus = AttendanceStatus.PRESENT
+    work_hours: Optional[float] = Field(default=None, ge=0.0)
+    notes: Optional[str] = None
+
+
+class AttendanceUpdate(BaseModel):
+    """Partial update payload for an attendance record — all fields optional."""
+
+    check_in: Optional[datetime] = None
+    check_out: Optional[datetime] = None
+    status: Optional[AttendanceStatus] = None
+    work_hours: Optional[float] = Field(default=None, ge=0.0)
+    notes: Optional[str] = None
+
+
+class AttendanceResponse(BaseModel):
+    """Persisted attendance record returned by API endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    employee_id: int
+    employee_username: Optional[str] = None
+    date: date
+    check_in: Optional[datetime] = None
+    check_out: Optional[datetime] = None
+    status: AttendanceStatus
+    work_hours: Optional[float] = None
+    notes: Optional[str] = None
+    recorded_by: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class AttendanceSummaryResponse(BaseModel):
+    """Monthly attendance summary per employee."""
+
+    employee_id: int
+    month: str  # "YYYY-MM"
+    present_days: int = 0
+    absent_days: int = 0
+    late_days: int = 0
+    half_days: int = 0
+    leave_days: int = 0
+    total_work_hours: float = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Leave Requests
+# ---------------------------------------------------------------------------
+
+
+class LeaveRequestCreate(BaseModel):
+    """Payload to submit a new leave request."""
+
+    leave_type: LeaveType = LeaveType.ANNUAL
+    start_date: date
+    end_date: date
+    reason: Optional[str] = Field(default=None, max_length=1000)
+
+
+class LeaveDecision(BaseModel):
+    """Manager/Admin decision payload for a pending leave request."""
+
+    decision: str = Field(description="APPROVED or REJECTED")
+    decision_note: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("decision")
+    @classmethod
+    def validate_decision(cls, v: str) -> str:
+        allowed = {"APPROVED", "REJECTED"}
+        if v.upper() not in allowed:
+            raise ValueError(f"decision must be one of {allowed}")
+        return v.upper()
+
+
+class LeaveRequestResponse(BaseModel):
+    """Persisted leave request returned by API endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    employee_id: int
+    employee_username: Optional[str] = None
+    leave_type: LeaveType
+    start_date: date
+    end_date: date
+    days_count: float
+    reason: Optional[str] = None
+    status: LeaveStatus
+    reviewer_id: Optional[int] = None
+    decision_note: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Departments
+# ---------------------------------------------------------------------------
+
+
+class DepartmentCreate(BaseModel):
+    """Payload to create a new department."""
+
+    name: str = Field(min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=500)
+    head_id: Optional[int] = None
+
+
+class DepartmentUpdate(BaseModel):
+    """Partial update payload for a department — all fields optional."""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=500)
+    head_id: Optional[int] = None
+
+
+class DepartmentResponse(BaseModel):
+    """Persisted department record returned by API endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    name: str
+    description: Optional[str] = None
+    head_id: Optional[int] = None
+    head_username: Optional[str] = None
+    created_at: datetime
