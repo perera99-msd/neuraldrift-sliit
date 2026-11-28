@@ -10,6 +10,7 @@ export type TabId =
   | "pos"
   | "inventory"
   | "approvals"
+  | "hr"
   | "traces"
   | "rbac"
   | "saas_tenants";
@@ -547,4 +548,168 @@ export interface PaginatedPosSalesResponse {
   page_size: number;
   total_pages: number;
   next_cursor_id?: number | null;
+}
+
+// ---------------------------------------------------------------------------
+// HR Module Types (Phase 4)
+// ---------------------------------------------------------------------------
+
+export type EmploymentStatus = "ACTIVE" | "ON_LEAVE" | "TERMINATED";
+
+export interface EmployeeHRProfile {
+  id: number;
+  tenant_id: string;
+  username: string;
+  full_name: string | null;
+  role: Role;
+  assigned_role: string;
+  email: string;
+  masked_contact: string;
+  department: string | null;
+  job_title: string | null;
+  date_of_birth: string | null;
+  hire_date: string | null;
+  employment_status: EmploymentStatus;
+  salary?: number | null;
+  national_id?: string | null;
+  address: string | null;
+  emergency_contact_name: string | null;
+  emergency_contact_phone: string | null;
+}
+
+export interface EmployeeHRCreatePayload {
+  username: string;
+  password: string;
+  email?: string;
+  masked_contact?: string;
+  role?: Role;
+  assigned_role?: string;
+  full_name?: string | null;
+  department?: string | null;
+  job_title?: string | null;
+  date_of_birth?: string | null;
+  hire_date?: string | null;
+  employment_status?: EmploymentStatus;
+  salary?: number | null;
+  national_id?: string | null;
+  address?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+}
+
+export interface EmployeeHRUpdatePayload {
+  full_name?: string | null;
+  department?: string | null;
+  job_title?: string | null;
+  date_of_birth?: string | null;
+  hire_date?: string | null;
+  employment_status?: EmploymentStatus;
+  salary?: number | null;
+  national_id?: string | null;
+  address?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+  role?: Role;
+  assigned_role?: string;
+}
+
+export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "ON_LEAVE";
+
+export interface AttendanceRecord {
+  id: number;
+  tenant_id: string;
+  employee_id: number;
+  employee_username?: string | null;
+  date: string;
+  check_in: string | null;
+  check_out: string | null;
+  status: AttendanceStatus;
+  work_hours: number | null;
+  notes: string | null;
+  recorded_by: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttendanceCreatePayload {
+  employee_id: number;
+  date: string;
+  check_in?: string | null;
+  check_out?: string | null;
+  status: AttendanceStatus;
+  work_hours?: number | null;
+  notes?: string | null;
+}
+
+export interface AttendanceUpdatePayload {
+  check_in?: string | null;
+  check_out?: string | null;
+  status?: AttendanceStatus;
+  work_hours?: number | null;
+  notes?: string | null;
+}
+
+export interface AttendanceSummary {
+  employee_id: number;
+  month: string;
+  present_days: number;
+  absent_days: number;
+  late_days: number;
+  half_days: number;
+  leave_days: number;
+  total_work_hours: number;
+}
+
+export type LeaveType = "ANNUAL" | "SICK" | "MATERNITY" | "UNPAID" | "OTHER";
+export type LeaveStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+
+export interface LeaveRequest {
+  id: number;
+  tenant_id: string;
+  employee_id: number;
+  employee_username?: string | null;
+  leave_type: LeaveType;
+  start_date: string;
+  end_date: string;
+  days_count: number;
+  reason: string | null;
+  status: LeaveStatus;
+  reviewer_id: number | null;
+  decision_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaveRequestCreatePayload {
+  leave_type: LeaveType;
+  start_date: string;
+  end_date: string;
+  reason?: string | null;
+}
+
+export interface LeaveDecisionPayload {
+  decision: "APPROVED" | "REJECTED";
+  decision_note?: string | null;
+}
+
+export interface Department {
+  id: number;
+  tenant_id: string;
+  name: string;
+  head_id: number | null;
+  head_username?: string | null;
+  description: string | null;
+  created_at: string;
+}
+
+export interface DepartmentCreatePayload {
+  name: string;
+  description?: string | null;
+  head_id?: number | null;
+}
+
+export interface DepartmentUpdatePayload {
+  name?: string;
+  description?: string | null;
+  head_id?: number | null;
 }
