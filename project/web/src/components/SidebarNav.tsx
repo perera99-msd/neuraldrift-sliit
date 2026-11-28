@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Sparkles,
+  Users,
   X,
 } from "lucide-react";
 import { AuthSession, ROLE_DIRECTORY, TabId } from "@/types/erp";
@@ -49,6 +50,12 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
         label: "Approvals & POs",
         icon: CheckSquare,
         requiredTasks: ["po:view", "po:create", "po:approve"],
+      },
+      {
+        id: "hr",
+        label: "Human Resources",
+        icon: Users,
+        requiredTasks: ["hr:view_employees", "hr:manage_attendance", "hr:approve_leave"],
       },
     ],
   },
@@ -164,6 +171,10 @@ function NavBody({
     ...g,
     items: g.items.filter((it) => {
       if (it.platformAdminOnly) return isPlatformAdmin;
+      if (it.id === "hr") {
+        if (session.role === "Manager" || session.role === "Admin") return true;
+        return userPerms ? it.requiredTasks.some((t) => userPerms.includes(t)) : false;
+      }
       if (userPerms) return it.requiredTasks.some((t) => userPerms.includes(t));
       return it.id !== "rbac" || session.role === "Admin";
     }),
