@@ -65,6 +65,8 @@ export const TAB_TITLES: Record<string, { title: string; subtitle: string }> = {
   pos: { title: "POS Checkout", subtitle: "Point of sale & thermal billing" },
   inventory: { title: "Stock & GRN", subtitle: "Inventory levels & goods receiving" },
   approvals: { title: "Approvals & POs", subtitle: "Purchase orders & manager review queue" },
+  stickers: { title: "Sticker Printer", subtitle: "A4 product labels from GRN, PO or manual search" },
+  reports: { title: "Reports & Analytics", subtitle: "Sales trends, item & category reports, cashier, GRN/PO & returns" },
   traces: { title: "System & Traces", subtitle: "Backend health, AI failover & live agent traces" },
   rbac: { title: "Role & Access", subtitle: "Staff roles, permissions & seat quotas" },
   saas_tenants: {

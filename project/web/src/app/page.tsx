@@ -11,11 +11,13 @@ import { HRModule } from "@/components/HRModule";
 import { InventoryGrn } from "@/components/InventoryGrn";
 import { LoginPortal } from "@/components/LoginPortal";
 import { PosScreen } from "@/components/PosScreen";
+import { ReportsWorkspace } from "@/components/ReportsWorkspace";
 import { RoleAccessManager } from "@/components/RoleAccessManager";
 import { SaasLandingView } from "@/components/SaasLandingView";
 import { SaasOnboardingForm } from "@/components/SaasOnboardingForm";
 import { SaasTenantsConsole } from "@/components/SaasTenantsConsole";
 import { SidebarNav } from "@/components/SidebarNav";
+import { StickerPrinterWorkspace } from "@/components/StickerPrinterWorkspace";
 import { SystemDiagnosticsPanel } from "@/components/SystemDiagnosticsPanel";
 import { TopHeader } from "@/components/TopHeader";
 import {
@@ -73,6 +75,7 @@ export default function ZentioWorkspacePage() {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotMode, setCopilotMode] = useState<"docked" | "popout">("docked");
   const [copilotExpanded, setCopilotExpanded] = useState(false);
+  const [posFullView, setPosFullView] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt | null>(null);
   const [lastLlm, setLastLlm] = useState<LlmMeta | null>(null);
 
@@ -170,7 +173,21 @@ export default function ZentioWorkspacePage() {
       void refreshLiveState(sessionToken, sessionRole);
       void refreshPendingSaasCount();
     }
-  }, [sessionToken, sessionRole, refreshLiveState, refreshPendingSaasCount]);
+    if (sessionOnline && sessionToken) {
+      void fetchMyPermissions(sessionToken).then((p) => {
+        if (!p.ok) return;
+        setSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                assignedRole: p.assignedRole || prev.assignedRole,
+                permissions: Array.isArray(p.permissions) ? p.permissions : prev.permissions,
+              }
+            : prev
+        );
+      });
+    }
+  }, [sessionToken, sessionOnline, sessionRole, refreshLiveState, refreshPendingSaasCount]);
 
   const handleWorkflowCompleted = useCallback(async () => {
     if (session?.online && session.token) {
@@ -416,11 +433,13 @@ export default function ZentioWorkspacePage() {
     health?.runtime?.default_tenant_id || health?.default_tenant_id || DEFAULT_TENANT_ID;
   const isPlatformAdmin = session.role === "Admin" && session.tenantId === defaultTenantId;
 
+  const isPosFullscreen = activeTab === "pos" && posFullView;
+
   const pendingApprovalCount = approvals.filter((a) => a.status === "PENDING").length;
   const demoMode = Boolean(health?.runtime?.demo_mode);
-  const leftPad = collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]";
+  const leftPad = isPosFullscreen ? "" : collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]";
   const rightPad =
-    copilotOpen && copilotMode === "docked"
+    copilotOpen && copilotMode === "docked" && !isPosFullscreen
       ? copilotExpanded
         ? "xl:pr-[680px]"
         : "xl:pr-[420px]"
@@ -432,40 +451,44 @@ export default function ZentioWorkspacePage() {
 
   return (
     <div className="min-h-screen bg-canvas">
-      <SidebarNav
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        collapsed={collapsed}
-        onToggleCollapse={() => setCollapsed((v) => !v)}
-        mobileOpen={mobileNav}
-        onMobileClose={() => setMobileNav(false)}
-        pendingApprovalCount={pendingApprovalCount}
-        pendingSaasCount={pendingSaasCount}
-        isPlatformAdmin={isPlatformAdmin}
-        session={session}
-        isOnboardingLocked={isOnboardingLocked}
-        onSignOut={handleSignOut}
-      />
+      {!isPosFullscreen && (
+        <SidebarNav
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((v) => !v)}
+          mobileOpen={mobileNav}
+          onMobileClose={() => setMobileNav(false)}
+          pendingApprovalCount={pendingApprovalCount}
+          pendingSaasCount={pendingSaasCount}
+          isPlatformAdmin={isPlatformAdmin}
+          session={session}
+          isOnboardingLocked={isOnboardingLocked}
+          onSignOut={handleSignOut}
+        />
+      )}
 
       <div className={`min-h-screen transition-[padding] duration-200 ${leftPad} ${rightPad}`}>
-        <TopHeader
-          activeTab={activeTab}
-          tenantId={session.tenantId}
-          workspaceName={workspaceName}
-          health={health}
-          lastLlm={lastLlm}
-          activeRole={session.role}
-          canSwitchRole={(demoMode || !session.online) && session.tenantId === defaultTenantId}
-          onSwitchRole={(r) => void handleSwitchRole(r)}
-          roleSwitching={roleSwitching}
-          isOnline={session.online}
-          isOnboardingLocked={isOnboardingLocked}
-          copilotOpen={copilotOpen}
-          onToggleCopilot={() => setCopilotOpen((v) => !v)}
-          onOpenMobileNav={() => setMobileNav(true)}
-        />
+        {!isPosFullscreen && (
+          <TopHeader
+            activeTab={activeTab}
+            tenantId={session.tenantId}
+            workspaceName={workspaceName}
+            health={health}
+            lastLlm={lastLlm}
+            activeRole={session.role}
+            canSwitchRole={(demoMode || !session.online) && session.tenantId === defaultTenantId}
+            onSwitchRole={(r) => void handleSwitchRole(r)}
+            roleSwitching={roleSwitching}
+            isOnline={session.online}
+            isOnboardingLocked={isOnboardingLocked}
+            copilotOpen={copilotOpen}
+            onToggleCopilot={() => setCopilotOpen((v) => !v)}
+            onOpenMobileNav={() => setMobileNav(true)}
+          />
+        )}
 
-        <main className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6">
+        <main className={isPosFullscreen ? "mx-auto w-full max-w-none px-3 py-3" : "mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6"}>
           {isOnboardingLocked ? (
             <div
               role="status"
@@ -548,9 +571,48 @@ export default function ZentioWorkspacePage() {
               </button>
             </div>
           )}
+          {(() => {
+            const TAB_TASKS: Record<TabId, string[]> = {
+              dashboard: ["dashboard:view"],
+              pos: ["pos:checkout", "pos:void_sale", "pos:view_sales", "pos:agent"],
+              inventory: ["inventory:view", "inventory:grn_receive", "inventory:adjust_stock", "inventory:edit_items", "inventory:returns"],
+              approvals: ["po:view", "po:create", "po:approve"],
+              hr: ["hr:view_employees", "hr:manage_attendance", "hr:approve_leave"],
+              stickers: ["stickers:print"],
+              reports: ["reports:view"],
+              traces: ["traces:view"],
+              rbac: ["rbac:manage_roles", "rbac:manage_users"],
+              saas_tenants: [],
+            };
+            const perms = Array.isArray(session.permissions) ? session.permissions : null;
+            const req = TAB_TASKS[activeTab] || [];
+            const allowed =
+              activeTab === "saas_tenants"
+                ? isPlatformAdmin
+                : activeTab === "hr" && (session.role === "Manager" || session.role === "Admin")
+                  ? true
+                  : !perms || req.some((t) => perms.includes(t));
+            if (!allowed) {
+              return (
+                <div className="mx-auto my-8 max-w-lg rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center shadow-xs">
+                  <Lock className="mx-auto h-8 w-8 text-rose-500" />
+                  <h3 className="mt-2 text-sm font-bold text-rose-900">Access Restricted by Role</h3>
+                  <p className="mt-1 text-xs text-rose-700">
+                    Your current role ({session.assignedRole || session.role}) has not been assigned permission to access this module.
+                  </p>
+                </div>
+              );
+            }
+            return null;
+          })()}
+
           {activeTab === "dashboard" && (
             <DashboardOverview
               role={session.role}
+              username={session.username}
+              businessName={session.business_name}
+              token={session.token}
+              isOnline={session.online}
               items={items}
               approvals={approvals}
               health={health}
@@ -573,6 +635,8 @@ export default function ZentioWorkspacePage() {
               onLowStockTriggered={handleLowStockTriggered}
               onWorkflowCompleted={handleWorkflowCompleted}
               onOpenApprovals={() => setActiveTab("approvals")}
+              isFullView={posFullView}
+              onToggleFullView={() => setPosFullView((v) => !v)}
             />
           )}
 
@@ -594,6 +658,10 @@ export default function ZentioWorkspacePage() {
               token={session.token}
               isOnline={session.online}
               isOnboardingLocked={isOnboardingLocked}
+              tenantId={session.tenantId}
+              username={session.username}
+              businessName={session.business_name}
+              items={items}
               approvals={approvals}
               onApprovalsChange={setApprovals}
               onRefreshAll={handleWorkflowCompleted}
@@ -607,6 +675,24 @@ export default function ZentioWorkspacePage() {
               isOnboardingLocked={isOnboardingLocked}
               activeRole={session.role}
               currentUsername={session.username}
+            />
+          )}
+
+          {activeTab === "stickers" && (
+            <StickerPrinterWorkspace
+              token={session.token}
+              isOnline={session.online}
+              businessName={session.business_name}
+              items={items}
+            />
+          )}
+
+          {activeTab === "reports" && (
+            <ReportsWorkspace
+              token={session.token}
+              isOnline={session.online}
+              businessName={session.business_name}
+              items={items}
             />
           )}
 

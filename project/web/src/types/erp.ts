@@ -11,6 +11,8 @@ export type TabId =
   | "inventory"
   | "approvals"
   | "hr"
+  | "stickers"
+  | "reports"
   | "traces"
   | "rbac"
   | "saas_tenants";
@@ -201,6 +203,87 @@ export interface EmployeeAccount {
   onboarding_status?: string;
 }
 
+export interface SupplierRecord {
+  id: number;
+  tenant_id: string;
+  name: string;
+  contact_person: string;
+  address: string;
+  email: string;
+  phone: string;
+  landline: string;
+  avg_lead_time_days: number;
+  reliability_score: number;
+}
+
+export interface CategoryRecord {
+  id: number;
+  tenant_id: string;
+  name: string;
+  description: string;
+  created_at?: string;
+}
+
+export interface GRNLineRecord {
+  id: number;
+  tenant_id: string;
+  grn_id: number;
+  item_id: number;
+  received_qty: number;
+  accepted_qty: number;
+  rejected_qty: number;
+}
+
+export interface GRNRecord {
+  id: number;
+  tenant_id: string;
+  po_id: number;
+  po_number?: string | null;
+  supplier_name?: string;
+  received_by: number;
+  received_at: string;
+  variance_pct: number;
+  notes?: string | null;
+  lines: GRNLineRecord[];
+}
+
+export interface ReturnNoteLineRecord {
+  id: number;
+  tenant_id: string;
+  return_note_id: number;
+  item_id: number;
+  returned_qty: number;
+  unit_cost: number;
+  reasons_json: string[];
+}
+
+export interface ReturnNoteRecord {
+  id: number;
+  tenant_id: string;
+  return_number: string;
+  supplier_id: number;
+  supplier_name: string;
+  grn_id?: number | null;
+  po_id?: number | null;
+  po_number?: string | null;
+  reasons_json: string[];
+  notes: string;
+  total_returned_qty: number;
+  created_by?: number | null;
+  created_at: string;
+  lines: ReturnNoteLineRecord[];
+}
+
+export interface CompanyHeaderInfo {
+  tenant_id: string;
+  business_name: string;
+  owner_name: string;
+  contact_email: string;
+  business_phone: string;
+  business_address: string;
+  logo_url?: string | null;
+}
+
 export interface PurchaseOrderLine {
   id?: number;
   po_id?: number;
@@ -211,8 +294,14 @@ export interface PurchaseOrderLine {
 
 export interface PurchaseOrderRow {
   id: number;
+  tenant_id?: string;
+  po_number?: string;
   supplier_id: number;
+  supplier_name?: string;
   status: string;
+  notes?: string;
+  expected_date?: string | null;
+  created_by?: number | null;
   created_at?: string;
   lines: PurchaseOrderLine[];
 }
@@ -271,6 +360,11 @@ export const ROLE_DIRECTORY: RoleMeta[] = [
   },
 ];
 
+export interface ItemPriceTier {
+  label: string;
+  price: number;
+}
+
 export interface ERPItem {
   id: number;
   tenant_id: string;
@@ -278,6 +372,7 @@ export interface ERPItem {
   name: string;
   category: string;
   sale_price: number;
+  extra_prices_json?: ItemPriceTier[];
   unit_cost?: number;
   stock_qty: number;
   reorder_point: number;
@@ -287,6 +382,8 @@ export interface ERPItem {
 export interface CartLine {
   item: ERPItem;
   quantity: number;
+  selectedPrice?: number;
+  selectedPriceLabel?: string;
 }
 
 export interface OfflineSaleEntry {

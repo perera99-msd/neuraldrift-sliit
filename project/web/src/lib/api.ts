@@ -8,7 +8,9 @@ import {
   AttendanceSummary,
   AttendanceUpdatePayload,
   AuthSession,
+  CategoryRecord,
   ChatMessage,
+  CompanyHeaderInfo,
   Department,
   DepartmentCreatePayload,
   DepartmentUpdatePayload,
@@ -17,13 +19,16 @@ import {
   EmployeeHRProfile,
   EmployeeHRUpdatePayload,
   ERPItem,
+  GRNRecord,
   HealthPayload,
+  ItemPriceTier,
   LeaveDecisionPayload,
   LeaveRequest,
   LeaveRequestCreatePayload,
   LlmMeta,
   PurchaseOrderRow,
   ROLE_DIRECTORY,
+  ReturnNoteRecord,
   Role,
   RoleDefinitionRecord,
   SaasLifecycleDecision,
@@ -32,6 +37,7 @@ import {
   SaasTenantRegistration,
   SaleReceipt,
   SaleRecord,
+  SupplierRecord,
   PaginatedPosItemsResponse,
   PaginatedPosSalesResponse,
   TaskCatalogItem,
@@ -200,6 +206,7 @@ export async function fetchSaleReceipt(
     return { ok: false, errorMessage: String(err) };
   }
 }
+
 
 export async function fetchPaginatedPosItems(
   token: string | null,
@@ -800,11 +807,14 @@ export async function validateToken(token: string): Promise<boolean> {
 
 export async function fetchStockItems(
   token: string | null,
-  role: Role
+  role: Role,
+  search?: string
 ): Promise<{ items: ERPItem[]; live: boolean }> {
   if (token) {
     try {
-      const resp = await fetch(apiUrl("/api/stock/items?limit=500"), {
+      const qs = new URLSearchParams({ limit: "2000" });
+      if (search?.trim()) qs.set("search", search.trim());
+      const resp = await fetch(apiUrl(`/api/stock/items?${qs.toString()}`), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (resp.ok) {
@@ -818,12 +828,106 @@ export async function fetchStockItems(
   return { items: DEMO_ITEMS_RAW.map((item) => sanitizeItemForRole(item, role)), live: false };
 }
 
+export async function createStockItem(
+  token: string | null,
+  payload: {
+    sku: string;
+    name: string;
+    category: string;
+    unit_cost: number;
+    sale_price: number;
+    extra_prices_json?: ItemPriceTier[];
+    stock_qty: number;
+    reorder_point: number;
+    safety_stock: number;
+  }
+): Promise<{ ok: boolean; item?: ERPItem; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to create items." };
+  try {
+    const resp = await fetch(apiUrl("/api/stock/items"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, item: body as ERPItem };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function updateStockItem(
+  token: string | null,
+  itemId: number,
+  payload: {
+    sku?: string;
+    name?: string;
+    category?: string;
+    unit_cost?: number;
+    sale_price?: number;
+    extra_prices_json?: ItemPriceTier[];
+    stock_qty?: number;
+    reorder_point?: number;
+    safety_stock?: number;
+  }
+): Promise<{ ok: boolean; item?: ERPItem; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to edit items." };
+  try {
+    const resp = await fetch(apiUrl(`/api/stock/items/${itemId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, item: body as ERPItem };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function deleteStockItem(
+  token: string | null,
+  itemId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to delete items." };
+  try {
+    const resp = await fetch(apiUrl(`/api/stock/items/${itemId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
 export async function fetchPurchaseOrders(
-  token: string | null
+  token: string | null,
+  filters?: {
+    status?: string;
+    search?: string;
+    date_from?: string;
+    date_to?: string;
+    supplier_id?: number;
+    sort?: "asc" | "desc";
+    limit?: number;
+  }
 ): Promise<{ orders: PurchaseOrderRow[]; live: boolean; forbidden?: boolean }> {
   if (!token) return { orders: [], live: false };
   try {
-    const resp = await fetch(apiUrl("/api/po/?limit=200"), {
+    const qs = new URLSearchParams();
+    qs.set("limit", String(filters?.limit ?? 200));
+    if (filters?.sort) qs.set("sort", filters.sort);
+    if (filters?.status && filters.status !== "ALL") qs.set("status", filters.status);
+    if (filters?.search?.trim()) qs.set("search", filters.search.trim());
+    if (filters?.date_from) qs.set("date_from", filters.date_from);
+    if (filters?.date_to) qs.set("date_to", filters.date_to);
+    if (filters?.supplier_id) qs.set("supplier_id", String(filters.supplier_id));
+    const resp = await fetch(apiUrl(`/api/po/?${qs.toString()}`), {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (resp.status === 403) return { orders: [], live: true, forbidden: true };
@@ -837,12 +941,533 @@ export async function fetchPurchaseOrders(
   return { orders: [], live: false };
 }
 
+export async function fetchPoSuppliers(
+  token: string | null,
+  search?: string
+): Promise<{ suppliers: SupplierRecord[]; live: boolean }> {
+  if (!token) return { suppliers: [], live: false };
+  try {
+    const qs = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+    const resp = await fetch(apiUrl(`/api/po/suppliers${qs}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const suppliers = (await resp.json()) as SupplierRecord[];
+      return { suppliers, live: true };
+    }
+  } catch {
+    // offline fallback
+  }
+  return { suppliers: [], live: false };
+}
+
+export async function createPoSupplier(
+  token: string | null,
+  payload: {
+    name: string;
+    contact_person?: string;
+    address?: string;
+    email?: string;
+    phone?: string;
+    landline?: string;
+    avg_lead_time_days?: number;
+  }
+): Promise<{ ok: boolean; supplier?: SupplierRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to add a supplier." };
+  try {
+    const resp = await fetch(apiUrl("/api/po/suppliers"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, supplier: body as SupplierRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function updatePoSupplier(
+  token: string | null,
+  supplierId: number,
+  payload: {
+    name?: string;
+    contact_person?: string;
+    address?: string;
+    email?: string;
+    phone?: string;
+    landline?: string;
+    avg_lead_time_days?: number;
+  }
+): Promise<{ ok: boolean; supplier?: SupplierRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to update a supplier." };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/suppliers/${supplierId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, supplier: body as SupplierRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function deletePoSupplier(
+  token: string | null,
+  supplierId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to delete a supplier." };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/suppliers/${supplierId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function fetchPoCategories(
+  token: string | null,
+  search?: string
+): Promise<{ categories: CategoryRecord[]; live: boolean }> {
+  if (!token) return { categories: [], live: false };
+  try {
+    const qs = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+    const resp = await fetch(apiUrl(`/api/po/categories${qs}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const categories = (await resp.json()) as CategoryRecord[];
+      return { categories, live: true };
+    }
+  } catch {
+    // ignore
+  }
+  return { categories: [], live: false };
+}
+
+export async function createPoCategory(
+  token: string | null,
+  payload: { name: string; description?: string }
+): Promise<{ ok: boolean; category?: CategoryRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to add a category." };
+  try {
+    const resp = await fetch(apiUrl("/api/po/categories"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, category: body as CategoryRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function updatePoCategory(
+  token: string | null,
+  categoryId: number,
+  payload: { name?: string; description?: string }
+): Promise<{ ok: boolean; category?: CategoryRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to update a category." };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/categories/${categoryId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, category: body as CategoryRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function deletePoCategory(
+  token: string | null,
+  categoryId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to delete a category." };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/categories/${categoryId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function fetchNextPoNumber(token: string | null): Promise<string | null> {
+  if (!token) return null;
+  try {
+    const resp = await fetch(apiUrl("/api/po/next-number"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const body = (await resp.json()) as { po_number?: string };
+      return body.po_number || null;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function fetchCompanyHeader(
+  token: string | null
+): Promise<CompanyHeaderInfo | null> {
+  if (!token) return null;
+  try {
+    const resp = await fetch(apiUrl("/api/po/company-header"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      return (await resp.json()) as CompanyHeaderInfo;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function createPurchaseOrder(
+  token: string | null,
+  payload: {
+    supplier_id: number;
+    status: "DRAFT" | "PENDING_APPROVAL";
+    po_number?: string | null;
+    notes?: string;
+    expected_date?: string | null;
+    lines: Array<{
+      item_id?: number | null;
+      ordered_qty: number;
+      unit_price: number;
+      new_item_sku?: string;
+      new_item_name?: string;
+      new_item_category?: string;
+    }>;
+  }
+): Promise<{ ok: boolean; order?: PurchaseOrderRow; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start the FastAPI server to save a PO." };
+  }
+  try {
+    const resp = await fetch(apiUrl("/api/po/"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, order: body as PurchaseOrderRow };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function updatePurchaseOrder(
+  token: string | null,
+  poId: number,
+  payload: {
+    supplier_id?: number;
+    status?: "DRAFT" | "PENDING_APPROVAL";
+    notes?: string;
+    expected_date?: string | null;
+    lines?: Array<{
+      item_id?: number | null;
+      ordered_qty: number;
+      unit_price: number;
+      new_item_sku?: string;
+      new_item_name?: string;
+      new_item_category?: string;
+    }>;
+  }
+): Promise<{ ok: boolean; order?: PurchaseOrderRow; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start the FastAPI server to update a PO." };
+  }
+  try {
+    const resp = await fetch(apiUrl(`/api/po/${poId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, order: body as PurchaseOrderRow };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function deleteOrCancelPurchaseOrder(
+  token: string | null,
+  poId: number,
+  hard = false
+): Promise<{ ok: boolean; status?: string; po_number?: string; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start the FastAPI server to delete/cancel a PO." };
+  }
+  try {
+    const resp = await fetch(apiUrl(`/api/po/${poId}${hard ? "?hard=true" : ""}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, status: body.status, po_number: body.po_number };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export interface PoDraftBackupRecord {
+  editing_po_id: number | null;
+  po_number_preview: string;
+  supplier_id: number | null;
+  expected_date: string | null;
+  notes: string;
+  lines: Array<Record<string, unknown>>;
+  updated_at: string;
+}
+
+export async function fetchPoDraftBackup(
+  token: string | null
+): Promise<PoDraftBackupRecord | null> {
+  if (!token) return null;
+  try {
+    const resp = await fetch(apiUrl("/api/po/draft-backup"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      return (data as PoDraftBackupRecord | null) ?? null;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function savePoDraftBackup(
+  token: string | null,
+  payload: Omit<PoDraftBackupRecord, "updated_at">
+): Promise<{ ok: boolean; updated_at?: string }> {
+  if (!token) return { ok: false };
+  try {
+    const resp = await fetch(apiUrl("/api/po/draft-backup"), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as PoDraftBackupRecord;
+      return { ok: true, updated_at: data.updated_at };
+    }
+  } catch {
+    // ignore
+  }
+  return { ok: false };
+}
+
+export async function deletePoDraftBackup(token: string | null): Promise<void> {
+  if (!token) return;
+  try {
+    await fetch(apiUrl("/api/po/draft-backup"), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchGrns(
+  token: string | null,
+  filters?: {
+    po_id?: number;
+    search?: string;
+    date_from?: string;
+    date_to?: string;
+    sort?: "asc" | "desc";
+    limit?: number;
+  }
+): Promise<{ grns: GRNRecord[]; live: boolean }> {
+  if (!token) return { grns: [], live: false };
+  try {
+    const qs = new URLSearchParams();
+    qs.set("limit", String(filters?.limit ?? 200));
+    if (filters?.sort) qs.set("sort", filters.sort);
+    if (filters?.po_id) qs.set("po_id", String(filters.po_id));
+    if (filters?.search?.trim()) qs.set("search", filters.search.trim());
+    if (filters?.date_from) qs.set("date_from", filters.date_from);
+    if (filters?.date_to) qs.set("date_to", filters.date_to);
+    const resp = await fetch(apiUrl(`/api/grn/?${qs.toString()}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      return { grns: (await resp.json()) as GRNRecord[], live: true };
+    }
+  } catch {
+    // ignore
+  }
+  return { grns: [], live: false };
+}
+
+export async function fetchReturnNotes(
+  token: string | null,
+  filters?: {
+    supplier_id?: number;
+    search?: string;
+    date_from?: string;
+    date_to?: string;
+  }
+): Promise<{ returns: ReturnNoteRecord[]; live: boolean }> {
+  if (!token) return { returns: [], live: false };
+  try {
+    const qs = new URLSearchParams();
+    if (filters?.supplier_id) qs.set("supplier_id", String(filters.supplier_id));
+    if (filters?.search?.trim()) qs.set("search", filters.search.trim());
+    if (filters?.date_from) qs.set("date_from", filters.date_from);
+    if (filters?.date_to) qs.set("date_to", filters.date_to);
+    const resp = await fetch(apiUrl(`/api/grn/returns?${qs.toString()}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      return { returns: (await resp.json()) as ReturnNoteRecord[], live: true };
+    }
+  } catch {
+    // ignore
+  }
+  return { returns: [], live: false };
+}
+
+export async function createReturnNote(
+  token: string | null,
+  payload: {
+    supplier_id: number;
+    grn_id?: number | null;
+    reasons: string[];
+    notes?: string;
+    lines: Array<{ item_id: number; returned_qty: number; reasons: string[] }>;
+  }
+): Promise<{ ok: boolean; returnNote?: ReturnNoteRecord; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start FastAPI to record a Return Note." };
+  }
+  try {
+    const resp = await fetch(apiUrl("/api/grn/returns"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, returnNote: body as ReturnNoteRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function createQuickGrn(
+  token: string | null,
+  payload: {
+    supplier_id: number;
+    notes?: string;
+    lines: Array<{
+      item_id?: number | null;
+      received_qty: number;
+      rejected_qty?: number;
+      unit_price?: number;
+      sale_price?: number;
+      extra_prices_json?: ItemPriceTier[];
+      new_item_sku?: string;
+      new_item_name?: string;
+      new_item_category?: string;
+    }>;
+  }
+): Promise<{ ok: boolean; grn?: GRNRecord; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start FastAPI to record a Quick GRN." };
+  }
+  try {
+    const resp = await fetch(apiUrl("/api/grn/quick"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, grn: body as GRNRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function updatePoStatus(
+  token: string | null,
+  poId: number,
+  status: string
+): Promise<{ ok: boolean; order?: PurchaseOrderRow; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/${poId}/status`), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ status }),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, order: body as PurchaseOrderRow };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
 export async function createGrn(
   token: string | null,
   payload: {
     po_id: number;
     notes?: string;
-    lines: Array<{ item_id: number; received_qty: number; rejected_qty: number }>;
+    lines: Array<{
+      item_id: number;
+      received_qty: number;
+      rejected_qty: number;
+      sale_price?: number;
+      extra_prices_json?: ItemPriceTier[];
+    }>;
   }
 ): Promise<{
   ok: boolean;
@@ -958,6 +1583,7 @@ export async function createRbacRole(
   }
 }
 
+
 export async function updateRbacRole(
   token: string | null,
   roleId: number,
@@ -978,6 +1604,7 @@ export async function updateRbacRole(
   }
 }
 
+
 export async function deleteRbacRole(
   token: string | null,
   roleId: number
@@ -996,6 +1623,7 @@ export async function deleteRbacRole(
   }
 }
 
+
 export async function fetchRbacQuotas(
   token: string | null
 ): Promise<{ ok: boolean; quotas?: TenantSeatQuotaSummary; errorMessage?: string }> {
@@ -1011,6 +1639,7 @@ export async function fetchRbacQuotas(
     return { ok: false, errorMessage: String(err) };
   }
 }
+
 
 export async function fetchRbacUsers(
   token: string | null
@@ -1080,6 +1709,7 @@ export async function createRbacUser(
   }
 }
 
+
 export async function updateRbacUser(
   token: string | null,
   userId: number,
@@ -1105,6 +1735,7 @@ export async function updateRbacUser(
   }
 }
 
+
 export async function deleteRbacUser(
   token: string | null,
   userId: number
@@ -1122,6 +1753,7 @@ export async function deleteRbacUser(
     return { ok: false, errorMessage: String(err) };
   }
 }
+
 
 // ---------------------------------------------------------------------------
 // SaaS Storefront Plans, Self-Service Onboarding & Admin Approval
@@ -1332,6 +1964,7 @@ export async function fetchSaasTenantDetail(
     return { ok: false, errorMessage: String(err) };
   }
 }
+
 
 export async function decideSaasRegistration(
   token: string | null,
