@@ -36,6 +36,11 @@ Relationships: referenced by `goods_received_notes.received_by`, `stock_movement
 
 - `id`, `tenant_id`.
 - `name`: supplier name.
+- `contact_person`: primary vendor contact person name.
+- `address`: vendor street/billing address.
+- `email`: vendor email address.
+- `phone`: vendor mobile/contact number.
+- `landline`: optional vendor landline number.
 - `avg_lead_time_days`: average days between ordering and delivery.
 - `reliability_score`: a number from 0.0 (unreliable) to 1.0 (fully reliable).
 
@@ -179,6 +184,105 @@ Multi-tenant SaaS business workspace registrations, subscription plans, branding
 - `approved_by`: username of the Platform Admin who decided the registration.
 - `created_at`: UTC timestamp when the business registered.
 
+## Table: po_draft_backups
+
+Temporary 30-second auto-saved purchase order draft backups isolated from `purchase_orders`.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `employee_id`: foreign key to `employees.id`.
+- `editing_po_id`: optional ID of an existing PO being edited.
+- `po_number_preview`: previewed PO number at the time of backup.
+- `supplier_id`: selected supplier ID.
+- `expected_date`: optional expected delivery date.
+- `notes`: draft notes.
+- `lines_json`: JSON array of draft line items.
+- `updated_at`: UTC timestamp of the last auto-backup.
+
+## Table: categories
+
+Product category master table used for inventory classification and new-item PO entry.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `name`: unique category name within the tenant.
+- `description`: optional category description.
+- `created_at`: UTC timestamp when the category was created.
+
+## Table: return_notes
+
+Supplier-wise quality check failure and stock return note headers.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `return_number`: unique return note number (`RN-YYYYMMDD-XXXX`).
+- `supplier_id`: foreign key to `suppliers.id`.
+- `grn_id`: optional foreign key to `goods_received_notes.id`.
+- `po_id`: optional foreign key to `purchase_orders.id`.
+- `reasons_json`: JSON array of quality failure reasons.
+- `notes`: optional inspection remarks.
+- `total_returned_qty`: sum of returned units.
+- `created_by`: employee ID.
+- `created_at`: UTC timestamp.
+
+## Table: return_note_lines
+
+Line items returned to a supplier on a return note.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `return_note_id`: foreign key to `return_notes.id`.
+- `item_id`: foreign key to `items.id`.
+- `returned_qty`: quantity returned and deducted from stock.
+- `unit_cost`: unit cost at the time of return.
+- `reasons_json`: JSON array of per-line quality failure reasons.
+
+## Table: departments
+
+Organisational departments with optional department head linkage.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `name`: unique department name within the tenant.
+- `description`: optional department description.
+- `head_id`: optional foreign key to `employees.id`.
+- `created_at`: UTC timestamp when the department was created.
+
+## Table: attendance_records
+
+Daily attendance entries per employee with check-in/out times and status.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `employee_id`: foreign key to `employees.id`.
+- `date`: attendance date (unique per tenant and employee).
+- `check_in`: optional UTC check-in timestamp.
+- `check_out`: optional UTC check-out timestamp.
+- `status`: attendance status enum (`PRESENT`, `ABSENT`, `LATE`, `HALF_DAY`, `ON_LEAVE`).
+- `work_hours`: optional computed work duration in hours.
+- `notes`: optional attendance remarks.
+- `recorded_by`: foreign key to `employees.id` who recorded the entry.
+- `created_at`: UTC creation timestamp.
+- `updated_at`: UTC last-update timestamp.
+
+## Table: leave_requests
+
+Employee leave requests with Manager/Admin approval workflow.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `employee_id`: foreign key to `employees.id`.
+- `leave_type`: leave category enum (`ANNUAL`, `SICK`, `CASUAL`, `UNPAID`, `EMERGENCY`).
+- `start_date`: leave start date.
+- `end_date`: leave end date.
+- `days_count`: total requested leave days.
+- `reason`: optional leave justification.
+- `status`: approval status enum (`PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`).
+- `reviewer_id`: optional foreign key to `employees.id` who reviewed the request.
+- `decision_note`: optional reviewer note.
+- `created_at`: UTC creation timestamp.
+- `updated_at`: UTC last-update timestamp.
+
 ## Relationship Summary
 
 - `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.
@@ -192,7 +296,7 @@ Multi-tenant SaaS business workspace registrations, subscription plans, branding
 | Field | Allowed values |
 |:--|:--|
 | `employees.role` | `Cashier`, `Storekeeper`, `Purchasing_Officer`, `Manager`, `Admin` |
-| `purchase_orders.status` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PARTIALLY_RECEIVED`, `RECEIVED`, `CLOSED` |
+| `purchase_orders.status` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PARTIALLY_RECEIVED`, `RECEIVED`, `CLOSED`, `CANCELLED` |
 | `stock_movements.movement_type` | `SALE`, `GRN`, `ADJUSTMENT`, `RETURN` |
 | `agent_cases.status` | `ACTIVE`, `PENDING_HUMAN`, `COMPLETED`, `FAILED` |
 | `approvals.status` | `PENDING`, `APPROVED`, `REJECTED` |

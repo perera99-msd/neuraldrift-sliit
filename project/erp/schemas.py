@@ -335,6 +335,13 @@ class SupplierResponse(SupplierBase):
 # ---------------------------------------------------------------------------
 
 
+class ItemPriceTier(BaseModel):
+    """Named alternate selling price tier for an item (e.g., Wholesale, VIP)."""
+
+    label: str = Field(min_length=1, max_length=60)
+    price: float = Field(ge=0.0)
+
+
 class ItemBase(BaseModel):
     """Shared inventory item attributes."""
 
@@ -344,6 +351,7 @@ class ItemBase(BaseModel):
     category: str = Field(min_length=1, max_length=120)
     unit_cost: float = Field(ge=0.0)
     sale_price: float = Field(ge=0.0)
+    extra_prices_json: List[ItemPriceTier] = Field(default_factory=list)
     stock_qty: int = Field(default=0, ge=0)
     reorder_point: int = Field(default=10, ge=0)
     safety_stock: int = Field(default=5, ge=0)
@@ -356,10 +364,12 @@ class ItemCreate(ItemBase):
 class ItemUpdate(BaseModel):
     """Partial update fields for an inventory item."""
 
+    sku: Optional[str] = Field(default=None, min_length=1, max_length=64)
     name: Optional[str] = Field(default=None, min_length=1, max_length=200)
     category: Optional[str] = Field(default=None, min_length=1, max_length=120)
     unit_cost: Optional[float] = Field(default=None, ge=0.0)
     sale_price: Optional[float] = Field(default=None, ge=0.0)
+    extra_prices_json: Optional[List[ItemPriceTier]] = None
     stock_qty: Optional[int] = Field(default=None, ge=0)
     reorder_point: Optional[int] = Field(default=None, ge=0)
     safety_stock: Optional[int] = Field(default=None, ge=0)
@@ -384,6 +394,7 @@ class ItemCashierResponse(BaseModel):
     name: str
     category: str
     sale_price: float
+    extra_prices_json: List[ItemPriceTier] = Field(default_factory=list)
     stock_qty: int
     reorder_point: int
     safety_stock: int
@@ -394,15 +405,100 @@ class ItemCashierResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class POLineCreate(BaseModel):
-    """Line item payload when creating a purchase order."""
+class SupplierCreate(BaseModel):
+    """Create a new supplier with full contact details."""
 
-    item_id: int
+    name: str = Field(min_length=1, max_length=200)
+    contact_person: str = Field(default="", max_length=160)
+    address: str = Field(default="", max_length=255)
+    email: str = Field(default="", max_length=200)
+    phone: str = Field(default="", max_length=64)
+    landline: str = Field(default="", max_length=64)
+    avg_lead_time_days: float = Field(default=3.0, ge=0.0)
+    reliability_score: float = Field(default=0.95, ge=0.0, le=1.0)
+
+
+class SupplierUpdate(BaseModel):
+    """Update an existing supplier's contact details."""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    contact_person: Optional[str] = Field(default=None, max_length=160)
+    address: Optional[str] = Field(default=None, max_length=255)
+    email: Optional[str] = Field(default=None, max_length=200)
+    phone: Optional[str] = Field(default=None, max_length=64)
+    landline: Optional[str] = Field(default=None, max_length=64)
+    avg_lead_time_days: Optional[float] = Field(default=None, ge=0.0)
+    reliability_score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+
+class SupplierOut(BaseModel):
+    """Supplier summary for PO creation and management."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    name: str
+    contact_person: str = ""
+    address: str = ""
+    email: str = ""
+    phone: str = ""
+    landline: str = ""
+    avg_lead_time_days: float = 3.0
+    reliability_score: float = 0.95
+
+
+class CategoryCreate(BaseModel):
+    """Create a new item category."""
+
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=255)
+
+
+class CategoryUpdate(BaseModel):
+    """Update an existing item category."""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=255)
+
+
+class CategoryOut(BaseModel):
+    """Persisted item category."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    name: str
+    description: str = ""
+    created_at: datetime
+
+
+class CompanyHeaderInfo(BaseModel):
+    """Logged-in company / tenant branding for A4 PO print documents."""
+
+    tenant_id: str
+    business_name: str
+    owner_name: str = ""
+    contact_email: str = ""
+    business_phone: str = ""
+    business_address: str = ""
+    logo_url: Optional[str] = None
+
+
+class POLineCreate(BaseModel):
+    """Line item payload when creating/updating a purchase order (existing or new item)."""
+
+    item_id: Optional[int] = None
     ordered_qty: int = Field(gt=0)
     unit_price: float = Field(ge=0.0)
+    new_item_sku: Optional[str] = None
+    new_item_name: Optional[str] = None
+    new_item_category: Optional[str] = None
+    new_item_sale_price: Optional[float] = Field(default=None, ge=0.0)
 
 
-class POLineResponse(POLineCreate):
+class POLineResponse(BaseModel):
     """Persisted purchase order line item."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -410,6 +506,31 @@ class POLineResponse(POLineCreate):
     id: int
     tenant_id: str
     po_id: int
+    item_id: int
+    ordered_qty: int
+    unit_price: float = Field(ge=0.0)
+
+
+class PODraftBackupPayload(BaseModel):
+    """Payload for 30-second auto-backup of an unsaved PO form draft."""
+
+    editing_po_id: Optional[int] = None
+    po_number_preview: str = ""
+    supplier_id: Optional[int] = None
+    expected_date: Optional[str] = None
+    notes: str = ""
+    lines: List[dict] = Field(default_factory=list)
+
+
+class PODraftBackupResponse(PODraftBackupPayload):
+    """Persisted PO draft backup returned to restore an interrupted session."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    employee_id: int
+    updated_at: datetime
 
 
 class PurchaseOrderCreate(BaseModel):
@@ -418,7 +539,20 @@ class PurchaseOrderCreate(BaseModel):
     tenant_id: str = "tenant_demo"
     supplier_id: int
     status: PurchaseOrderStatus = PurchaseOrderStatus.DRAFT
+    po_number: Optional[str] = None
+    notes: str = ""
+    expected_date: Optional[str] = None
     lines: List[POLineCreate] = Field(min_length=1)
+
+
+class PurchaseOrderUpdate(BaseModel):
+    """Request payload for editing an existing purchase order."""
+
+    supplier_id: Optional[int] = None
+    status: Optional[PurchaseOrderStatus] = None
+    notes: Optional[str] = None
+    expected_date: Optional[str] = None
+    lines: Optional[List[POLineCreate]] = None
 
 
 class PurchaseOrderStatusUpdate(BaseModel):
@@ -434,8 +568,13 @@ class PurchaseOrderResponse(BaseModel):
 
     id: int
     tenant_id: str
+    po_number: Optional[str] = None
     supplier_id: int
+    supplier_name: str = ""
     status: PurchaseOrderStatus
+    notes: str = ""
+    expected_date: Optional[str] = None
+    created_by: Optional[int] = None
     created_at: datetime
     lines: List[POLineResponse] = Field(default_factory=list)
 
@@ -452,6 +591,8 @@ class GRNLineCreate(BaseModel):
     received_qty: int = Field(ge=0)
     accepted_qty: Optional[int] = Field(default=None, ge=0)
     rejected_qty: int = Field(default=0, ge=0)
+    sale_price: Optional[float] = Field(default=None, ge=0.0)
+    extra_prices_json: Optional[List[ItemPriceTier]] = None
 
 
 class GRNLineResponse(BaseModel):
@@ -478,6 +619,28 @@ class GRNCreate(BaseModel):
     lines: List[GRNLineCreate] = Field(min_length=1)
 
 
+class QuickGRNLineCreate(BaseModel):
+    """Line item for manual/quick GRN (supports existing or brand-new items)."""
+
+    item_id: Optional[int] = None
+    received_qty: int = Field(gt=0)
+    rejected_qty: int = Field(default=0, ge=0)
+    unit_price: float = Field(default=0.0, ge=0.0)
+    sale_price: Optional[float] = Field(default=None, ge=0.0)
+    extra_prices_json: Optional[List[ItemPriceTier]] = None
+    new_item_sku: Optional[str] = None
+    new_item_name: Optional[str] = None
+    new_item_category: Optional[str] = None
+
+
+class QuickGRNCreate(BaseModel):
+    """Manual/Quick GRN without a pre-existing PO (auto-generates linked PO + GRN)."""
+
+    supplier_id: int
+    notes: Optional[str] = None
+    lines: List[QuickGRNLineCreate] = Field(min_length=1)
+
+
 class GRNResponse(BaseModel):
     """Goods Received Note response with calculated variance and lines."""
 
@@ -486,11 +649,66 @@ class GRNResponse(BaseModel):
     id: int
     tenant_id: str
     po_id: int
+    po_number: Optional[str] = None
+    supplier_name: str = ""
     received_by: int
     received_at: datetime
     variance_pct: float
     notes: Optional[str] = None
     lines: List[GRNLineResponse] = Field(default_factory=list)
+
+
+class ReturnNoteLineCreate(BaseModel):
+    """Line item for a Quality Check Failure & Return Note."""
+
+    item_id: int
+    returned_qty: int = Field(gt=0)
+    reasons: List[str] = Field(default_factory=list)
+
+
+class ReturnNoteCreate(BaseModel):
+    """Create a supplier-wise Quality Check Return Note, reducing stock and updating GRN."""
+
+    supplier_id: int
+    grn_id: Optional[int] = None
+    reasons: List[str] = Field(default_factory=list)
+    notes: str = ""
+    lines: List[ReturnNoteLineCreate] = Field(min_length=1)
+
+
+class ReturnNoteLineResponse(BaseModel):
+    """Persisted Return Note line item."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    return_note_id: int
+    item_id: int
+    returned_qty: int
+    unit_cost: float
+    reasons_json: List[str] = Field(default_factory=list)
+
+
+class ReturnNoteResponse(BaseModel):
+    """Persisted supplier-wise Return Note with line items."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    return_number: str
+    supplier_id: int
+    supplier_name: str = ""
+    grn_id: Optional[int] = None
+    po_id: Optional[int] = None
+    po_number: Optional[str] = None
+    reasons_json: List[str] = Field(default_factory=list)
+    notes: str = ""
+    total_returned_qty: int
+    created_by: Optional[int] = None
+    created_at: datetime
+    lines: List[ReturnNoteLineResponse] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -767,8 +985,13 @@ class PurchaseOrderStorekeeperResponse(BaseModel):
 
     id: int
     tenant_id: str
+    po_number: Optional[str] = None
     supplier_id: int
+    supplier_name: str = ""
     status: PurchaseOrderStatus
+    notes: str = ""
+    expected_date: Optional[str] = None
+    created_by: Optional[int] = None
     created_at: datetime
     lines: List[POLineStorekeeperResponse] = Field(default_factory=list)
 

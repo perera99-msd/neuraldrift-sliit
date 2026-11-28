@@ -1,15 +1,18 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   Boxes,
   Building2,
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  FileBarChart2,
   LayoutDashboard,
   LogOut,
+  Printer,
   Server,
   ShieldCheck,
   ShoppingCart,
@@ -28,7 +31,14 @@ type NavItem = {
   platformAdminOnly?: boolean;
 };
 
-const GROUPS: Array<{ title: string; items: NavItem[] }> = [
+type NavSubGroup = {
+  key: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  children: NavItem[];
+};
+
+const GROUPS: Array<{ title: string; items: Array<NavItem | NavSubGroup> }> = [
   {
     title: "Operations",
     items: [
@@ -40,16 +50,35 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
         requiredTasks: ["pos:checkout", "pos:void_sale", "pos:view_sales", "pos:agent"],
       },
       {
-        id: "inventory",
-        label: "Stock & GRN",
+        key: "inventory_suite",
+        label: "Inventory",
         icon: Boxes,
-        requiredTasks: ["inventory:view", "inventory:grn_receive", "inventory:adjust_stock"],
-      },
-      {
-        id: "approvals",
-        label: "Approvals & POs",
-        icon: CheckSquare,
-        requiredTasks: ["po:view", "po:create", "po:approve"],
+        children: [
+          {
+            id: "inventory",
+            label: "Stock & GRN",
+            icon: Boxes,
+            requiredTasks: ["inventory:view", "inventory:grn_receive", "inventory:adjust_stock", "inventory:edit_items", "inventory:returns"],
+          },
+          {
+            id: "approvals",
+            label: "Approvals & POs",
+            icon: CheckSquare,
+            requiredTasks: ["po:view", "po:create", "po:approve"],
+          },
+          {
+            id: "stickers",
+            label: "Sticker Printer",
+            icon: Printer,
+            requiredTasks: ["stickers:print"],
+          },
+          {
+            id: "reports",
+            label: "Reports & Analytics",
+            icon: FileBarChart2,
+            requiredTasks: ["reports:view"],
+          },
+        ],
       },
       {
         id: "hr",
@@ -161,24 +190,100 @@ function NavBody({
   idPrefix: string;
 }) {
   const reduce = useReducedMotion();
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    inventory_suite: true,
+  });
   const roleLabel =
     session.assignedRole ||
     ROLE_DIRECTORY.find((r) => r.role === session.role)?.label ||
     session.role;
-  const userPerms = session.permissions && session.permissions.length > 0 ? session.permissions : null;
+  const userPerms = Array.isArray(session.permissions) ? session.permissions : null;
+
+  const isItemVisible = (it: NavItem): boolean => {
+    if (it.platformAdminOnly) return isPlatformAdmin;
+    if (it.id === "hr") {
+      if (session.role === "Manager" || session.role === "Admin") return true;
+      return userPerms ? it.requiredTasks.some((t) => userPerms.includes(t)) : false;
+    }
+    if (userPerms) return it.requiredTasks.some((t) => userPerms.includes(t));
+    return it.id !== "rbac" || session.role === "Admin";
+  };
 
   const visibleGroups = GROUPS.map((g) => ({
     ...g,
-    items: g.items.filter((it) => {
-      if (it.platformAdminOnly) return isPlatformAdmin;
-      if (it.id === "hr") {
-        if (session.role === "Manager" || session.role === "Admin") return true;
-        return userPerms ? it.requiredTasks.some((t) => userPerms.includes(t)) : false;
-      }
-      if (userPerms) return it.requiredTasks.some((t) => userPerms.includes(t));
-      return it.id !== "rbac" || session.role === "Admin";
-    }),
+    items: g.items
+      .map((entry) => {
+        if ("children" in entry) {
+          const kids = entry.children.filter(isItemVisible);
+          return kids.length > 0 ? { ...entry, children: kids } : null;
+        }
+        return isItemVisible(entry) ? entry : null;
+      })
+      .filter((x): x is NavItem | NavSubGroup => x !== null),
   })).filter((g) => g.items.length > 0);
+
+  const renderNavButton = (
+    { id, label, icon: Icon }: NavItem,
+    isChild = false
+  ) => {
+    const active = id === activeTab;
+    const badge =
+      id === "approvals" && pendingApprovalCount > 0
+        ? pendingApprovalCount
+        : id === "saas_tenants" && pendingSaasCount > 0
+          ? pendingSaasCount
+          : 0;
+
+    return (
+      <button
+        key={id}
+        type="button"
+        onClick={() => onTabChange(id)}
+        title={compact ? label : undefined}
+        aria-current={active ? "page" : undefined}
+        className={`group relative flex w-full items-center gap-2.5 rounded-xl ${
+          isChild && !compact ? "py-1.5 text-[13px]" : "py-2 text-[13.5px]"
+        } transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600 ${
+          compact ? "justify-center px-0" : "px-3"
+        } ${
+          active
+            ? "font-semibold text-[#4F46E5]"
+            : "font-medium text-slate-600 hover:bg-slate-100/85 hover:text-slate-900"
+        }`}
+      >
+        {active ? (
+          <motion.span
+            layoutId={`nav-active-${idPrefix}`}
+            className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80"
+            transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 460, damping: 36 }}
+          />
+        ) : null}
+
+        <span
+          className={`relative flex ${isChild && !compact ? "h-6 w-6" : "h-7 w-7"} shrink-0 items-center justify-center rounded-lg transition-colors ${
+            active
+              ? "bg-white text-[#4F46E5] shadow-sm"
+              : "text-slate-400 group-hover:text-slate-700"
+          }`}
+        >
+          <Icon className={isChild && !compact ? "h-[15px] w-[15px]" : "h-[17px] w-[17px]"} />
+          {compact && badge > 0 ? (
+            <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-white" />
+          ) : null}
+        </span>
+
+        {!compact ? <span className="relative truncate">{label}</span> : null}
+
+        {!compact && badge > 0 ? (
+          <span className="relative ml-auto rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-amber-800 ring-1 ring-amber-200">
+            {badge}
+          </span>
+        ) : !compact && active ? (
+          <ChevronRight className="relative ml-auto h-3.5 w-3.5 text-indigo-400" />
+        ) : null}
+      </button>
+    );
+  };
 
   return (
     <>
@@ -194,61 +299,60 @@ function NavBody({
             ) : null}
 
             <div className="space-y-1">
-              {group.items.map(({ id, label, icon: Icon }) => {
-                const active = id === activeTab;
-                const badge =
-                  id === "approvals" && pendingApprovalCount > 0
-                    ? pendingApprovalCount
-                    : id === "saas_tenants" && pendingSaasCount > 0
-                      ? pendingSaasCount
-                      : 0;
+              {group.items.map((entry) => {
+                if (!("children" in entry)) {
+                  return renderNavButton(entry);
+                }
+
+                if (compact) {
+                  return entry.children.map((child) => renderNavButton(child));
+                }
+
+                const ParentIcon = entry.icon;
+                const hasActiveChild = entry.children.some((c) => c.id === activeTab);
+                const isOpen = expandedGroups[entry.key] ?? true;
 
                 return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onTabChange(id)}
-                    title={compact ? label : undefined}
-                    aria-current={active ? "page" : undefined}
-                    className={`group relative flex w-full items-center gap-2.5 rounded-xl py-2 text-[13.5px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600 ${
-                      compact ? "justify-center px-0" : "px-3"
-                    } ${
-                      active
-                        ? "font-semibold text-[#4F46E5]"
-                        : "font-medium text-slate-600 hover:bg-slate-100/85 hover:text-slate-900"
-                    }`}
-                  >
-                    {active ? (
-                      <motion.span
-                        layoutId={`nav-active-${idPrefix}`}
-                        className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80"
-                        transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 460, damping: 36 }}
-                      />
-                    ) : null}
-
-                    <span
-                      className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                        active
-                          ? "bg-white text-[#4F46E5] shadow-sm"
-                          : "text-slate-400 group-hover:text-slate-700"
+                  <div key={entry.key} className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedGroups((prev) => ({
+                          ...prev,
+                          [entry.key]: !(prev[entry.key] ?? true),
+                        }))
+                      }
+                      aria-expanded={isOpen}
+                      className={`group flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] transition-colors hover:bg-slate-100/85 ${
+                        hasActiveChild ? "font-semibold text-slate-900" : "font-medium text-slate-700"
                       }`}
                     >
-                      <Icon className="h-[17px] w-[17px]" />
-                      {compact && badge > 0 ? (
-                        <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-white" />
-                      ) : null}
-                    </span>
-
-                    {!compact ? <span className="relative truncate">{label}</span> : null}
-
-                    {!compact && badge > 0 ? (
-                      <span className="relative ml-auto rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-amber-800 ring-1 ring-amber-200">
-                        {badge}
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                          hasActiveChild ? "bg-indigo-50 text-[#4F46E5]" : "text-slate-400 group-hover:text-slate-700"
+                        }`}
+                      >
+                        <ParentIcon className="h-[17px] w-[17px]" />
                       </span>
-                    ) : !compact && active ? (
-                      <ChevronRight className="relative ml-auto h-3.5 w-3.5 text-indigo-400" />
-                    ) : null}
-                  </button>
+                      <span className="truncate">{entry.label}</span>
+                      {!isOpen && pendingApprovalCount > 0 && entry.children.some((c) => c.id === "approvals") ? (
+                        <span className="ml-auto mr-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                          {pendingApprovalCount}
+                        </span>
+                      ) : null}
+                      {isOpen ? (
+                        <ChevronDown className="ml-auto h-3.5 w-3.5 text-slate-400" />
+                      ) : (
+                        <ChevronRight className="ml-auto h-3.5 w-3.5 text-slate-400" />
+                      )}
+                    </button>
+
+                    {isOpen && (
+                      <div className="ml-4 space-y-0.5 border-l border-slate-200 pl-2">
+                        {entry.children.map((child) => renderNavButton(child, true))}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>

@@ -38,7 +38,7 @@ class DatabaseConnectionFailedError(RuntimeError):
 
 
 class Base(DeclarativeBase):
-    """Shared declarative base for all 13 core Zentio ERP ORM models."""
+    """Shared declarative base for all 18 core Zentio ERP ORM models."""
 
 
 def _enable_sqlite_foreign_keys(dbapi_connection: object, _connection_record: object) -> None:
@@ -214,6 +214,54 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                     await conn.execute(
                         text(f"ALTER TABLE sales ADD COLUMN {col_name} {col_def}")
                     )
+            # Migrate new PurchaseOrder columns on SQLite
+            po_cols_res = await conn.execute(text("PRAGMA table_info(purchase_orders)"))
+            po_col_names = {str(row[1]).lower() for row in po_cols_res.fetchall()}
+            _PO_EXTRA_COLS = [
+                ("po_number", "VARCHAR(48)"),
+                ("notes", "TEXT NOT NULL DEFAULT ''"),
+                ("expected_date", "VARCHAR(32)"),
+                ("created_by", "INTEGER"),
+            ]
+            for col_name, col_def in _PO_EXTRA_COLS:
+                if col_name not in po_col_names:
+                    await conn.execute(
+                        text(f"ALTER TABLE purchase_orders ADD COLUMN {col_name} {col_def}")
+                    )
+            await conn.execute(
+                text(
+                    "UPDATE purchase_orders SET po_number = 'PO-' || printf('%06d', id) "
+                    "WHERE po_number IS NULL OR po_number = ''"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_po_tenant_number "
+                    "ON purchase_orders (tenant_id, po_number)"
+                )
+            )
+            # Migrate new Supplier contact columns on SQLite
+            sup_cols_res = await conn.execute(text("PRAGMA table_info(suppliers)"))
+            sup_col_names = {str(row[1]).lower() for row in sup_cols_res.fetchall()}
+            _SUPPLIER_EXTRA_COLS = [
+                ("contact_person", "VARCHAR(160) NOT NULL DEFAULT ''"),
+                ("address", "VARCHAR(255) NOT NULL DEFAULT ''"),
+                ("email", "VARCHAR(200) NOT NULL DEFAULT ''"),
+                ("phone", "VARCHAR(64) NOT NULL DEFAULT ''"),
+                ("landline", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ]
+            for col_name, col_def in _SUPPLIER_EXTRA_COLS:
+                if col_name not in sup_col_names:
+                    await conn.execute(
+                        text(f"ALTER TABLE suppliers ADD COLUMN {col_name} {col_def}")
+                    )
+            # Migrate extra_prices_json on items (SQLite)
+            item_cols_res = await conn.execute(text("PRAGMA table_info(items)"))
+            item_col_names = {str(row[1]).lower() for row in item_cols_res.fetchall()}
+            if "extra_prices_json" not in item_col_names:
+                await conn.execute(
+                    text("ALTER TABLE items ADD COLUMN extra_prices_json TEXT NOT NULL DEFAULT '[]'")
+                )
         elif dialect_name.startswith("postgres"):
             await conn.execute(
                 text(
@@ -248,6 +296,45 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                 await conn.execute(
                     text(f"ALTER TABLE sales ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
                 )
+            # Migrate new PurchaseOrder columns on PostgreSQL
+            await conn.execute(
+                text("ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS po_number VARCHAR(48)")
+            )
+            await conn.execute(
+                text("ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT ''")
+            )
+            await conn.execute(
+                text("ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS expected_date VARCHAR(32)")
+            )
+            await conn.execute(
+                text("ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS created_by INTEGER")
+            )
+            await conn.execute(
+                text(
+                    "UPDATE purchase_orders SET po_number = CONCAT('PO-', LPAD(id::text, 6, '0')) "
+                    "WHERE po_number IS NULL OR po_number = ''"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_po_tenant_number "
+                    "ON purchase_orders (tenant_id, po_number)"
+                )
+            )
+            # Migrate new Supplier contact columns on PostgreSQL
+            for col_name, col_def in [
+                ("contact_person", "VARCHAR(160) NOT NULL DEFAULT ''"),
+                ("address", "VARCHAR(255) NOT NULL DEFAULT ''"),
+                ("email", "VARCHAR(200) NOT NULL DEFAULT ''"),
+                ("phone", "VARCHAR(64) NOT NULL DEFAULT ''"),
+                ("landline", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ]:
+                await conn.execute(
+                    text(f"ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
+                )
+            await conn.execute(
+                text("ALTER TABLE items ADD COLUMN IF NOT EXISTS extra_prices_json JSON NOT NULL DEFAULT '[]'")
+            )
 
 
 async def dispose_engine(target_engine: AsyncEngine | None = None) -> None:
