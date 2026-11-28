@@ -114,6 +114,57 @@ TASK_CATALOG: list[dict[str, str]] = [
         "group": "Administration",
         "description": "Create, edit, delete users and assign roles to accounts.",
     },
+    # ------------------------------------------------------------------
+    # HR Module tasks
+    # ------------------------------------------------------------------
+    {
+        "key": "hr:view_employees",
+        "label": "View Employee Directory",
+        "group": "Human Resources",
+        "description": "Browse all employee HR profiles, departments, and job details.",
+    },
+    {
+        "key": "hr:write_employees",
+        "label": "Create / Edit Employees",
+        "group": "Human Resources",
+        "description": "Add new employee HR profiles and update existing profile fields.",
+    },
+    {
+        "key": "hr:terminate_employee",
+        "label": "Terminate Employee",
+        "group": "Human Resources",
+        "description": "Soft-terminate (set employment_status=TERMINATED) an employee record. Admin only.",
+    },
+    {
+        "key": "hr:view_salary",
+        "label": "View Employee Salary",
+        "group": "Human Resources",
+        "description": "See the salary field on employee HR profiles.",
+    },
+    {
+        "key": "hr:view_national_id",
+        "label": "View National ID",
+        "group": "Human Resources",
+        "description": "See the unmasked national_id field. Admin only.",
+    },
+    {
+        "key": "hr:manage_attendance",
+        "label": "Manage Attendance Records",
+        "group": "Human Resources",
+        "description": "Create, edit, and delete daily attendance records for employees.",
+    },
+    {
+        "key": "hr:approve_leave",
+        "label": "Approve / Reject Leave Requests",
+        "group": "Human Resources",
+        "description": "Review and decide on employee leave requests.",
+    },
+    {
+        "key": "hr:manage_departments",
+        "label": "Manage Departments",
+        "group": "Human Resources",
+        "description": "Create and edit department records. Admin only.",
+    },
 ]
 
 ALL_TASK_KEYS: frozenset[str] = frozenset(t["key"] for t in TASK_CATALOG)
@@ -165,6 +216,11 @@ DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
         "po:create",
         "po:approve",
         "traces:view",
+        "hr:view_employees",
+        "hr:write_employees",
+        "hr:view_salary",
+        "hr:manage_attendance",
+        "hr:approve_leave",
     ],
     EmployeeRole.ADMIN.value: [t["key"] for t in TASK_CATALOG],
 }
@@ -189,6 +245,7 @@ async def ensure_default_roles(db: AsyncSession, tenant_id: str) -> list[RoleDef
 
     created = False
     now = get_colombo_now()
+    _HR_DEFAULT_KEYS = {t["key"] for t in TASK_CATALOG if t["key"].startswith("hr:")}
     for role_enum in EmployeeRole:
         if role_enum.value not in by_name:
             row = RoleDefinition(
@@ -204,6 +261,21 @@ async def ensure_default_roles(db: AsyncSession, tenant_id: str) -> list[RoleDef
             db.add(row)
             by_name[role_enum.value] = row
             created = True
+        else:
+            row = by_name[role_enum.value]
+            existing_tasks = list(row.tasks_json or [])
+            # Backfill newly introduced HR tasks onto pre-existing system Admin/Manager roles
+            if role_enum == EmployeeRole.ADMIN:
+                missing = [k for k in DEFAULT_ROLE_TASKS[EmployeeRole.ADMIN.value] if k not in existing_tasks]
+                if missing:
+                    row.tasks_json = sanitize_tasks(existing_tasks + missing)
+                    row.updated_at = now
+                    created = True
+            elif role_enum == EmployeeRole.MANAGER and not any(k in _HR_DEFAULT_KEYS for k in existing_tasks):
+                hr_mgr = [k for k in DEFAULT_ROLE_TASKS[EmployeeRole.MANAGER.value] if k.startswith("hr:")]
+                row.tasks_json = sanitize_tasks(existing_tasks + hr_mgr)
+                row.updated_at = now
+                created = True
 
     if created:
         await db.commit()
@@ -270,6 +342,30 @@ def require_task(task_key: str) -> Callable[..., Any]:
         return current_user
 
     return _task_guard
+
+
+async def require_hr_write(
+    current_user: Employee = Depends(require_task("hr:write_employees")),
+) -> Employee:
+    """FastAPI dependency enforcing HR employee write access (Manager & Admin)."""
+    return current_user
+
+
+async def require_hr_admin(
+    current_user: Employee = Depends(require_task("hr:terminate_employee")),
+) -> Employee:
+    """FastAPI dependency enforcing Admin-only HR operations."""
+    if current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "PERMISSION_DENIED",
+                "rbac_code": "RBAC_ROLE_VIOLATION",
+                "role": current_user.effective_role,
+                "message": "Only Admin may perform this HR operation.",
+            },
+        )
+    return current_user
 
 
 ROLE_SEAT_ORDER: tuple[EmployeeRole, ...] = (
