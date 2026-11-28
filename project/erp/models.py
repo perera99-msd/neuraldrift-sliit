@@ -1,6 +1,6 @@
-"""SQLAlchemy 2.0 ORM schema for the 12 core Zentio ERP tables."""
+"""SQLAlchemy 2.0 ORM schema for the Zentio ERP tables (core + HR module)."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any, Optional
 import uuid
@@ -9,6 +9,7 @@ from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Enum as SAEnum,
     Float,
@@ -26,6 +27,11 @@ from .database import Base
 def utc_now() -> datetime:
     """Return a timezone-aware UTC timestamp."""
     return datetime.now(timezone.utc)
+
+
+def utc_today() -> date:
+    """Return today's date in UTC."""
+    return datetime.now(timezone.utc).date()
 
 
 def _enum_type(enum_cls: type[Enum], length: int = 32) -> SAEnum:
@@ -85,8 +91,50 @@ class ApprovalStatus(str, Enum):
     REJECTED = "REJECTED"
 
 
+# ---------------------------------------------------------------------------
+# HR Module Enums
+# ---------------------------------------------------------------------------
+
+
+class EmploymentStatus(str, Enum):
+    """Employment lifecycle states for HR profiles."""
+
+    ACTIVE = "ACTIVE"
+    ON_LEAVE = "ON_LEAVE"
+    TERMINATED = "TERMINATED"
+
+
+class AttendanceStatus(str, Enum):
+    """Daily attendance classifications."""
+
+    PRESENT = "PRESENT"
+    ABSENT = "ABSENT"
+    LATE = "LATE"
+    HALF_DAY = "HALF_DAY"
+    ON_LEAVE = "ON_LEAVE"
+
+
+class LeaveType(str, Enum):
+    """Leave categories for leave requests."""
+
+    ANNUAL = "ANNUAL"
+    SICK = "SICK"
+    MATERNITY = "MATERNITY"
+    UNPAID = "UNPAID"
+    OTHER = "OTHER"
+
+
+class LeaveStatus(str, Enum):
+    """Lifecycle states for leave requests."""
+
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"
+
+
 class Employee(Base):
-    """ERP user accounts with 5-tier RBAC and masked contact PII."""
+    """ERP user accounts with 5-tier RBAC, masked contact PII, and HR profile data."""
 
     __tablename__ = "employees"
 
@@ -101,6 +149,27 @@ class Employee(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     email: Mapped[str] = mapped_column(String(200), nullable=False, default="", index=True)
     masked_contact: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+
+    # ------------------------------------------------------------------
+    # HR Profile fields (Phase 1 — HR Module)
+    # ------------------------------------------------------------------
+    full_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True, default=None)
+    department: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True, default=None)
+    job_title: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, default=None)
+    date_of_birth: Mapped[Optional[date]] = mapped_column(Date, nullable=True, default=None)
+    hire_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True, default=utc_today)
+    employment_status: Mapped[EmploymentStatus] = mapped_column(
+        _enum_type(EmploymentStatus),
+        nullable=False,
+        default=EmploymentStatus.ACTIVE,
+        index=True,
+    )
+    # Sensitive HR fields — hidden from non-Manager/Admin via RBAC serialisation
+    salary: Mapped[Optional[float]] = mapped_column(Float, nullable=True, default=None)
+    national_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, default=None)
+    address: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default=None)
+    emergency_contact_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True, default=None)
+    emergency_contact_phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, default=None)
 
     @property
     def effective_role(self) -> str:
@@ -122,6 +191,27 @@ class Employee(Base):
     reviewed_approvals: Mapped[list["Approval"]] = relationship(
         back_populates="reviewer",
         foreign_keys="Approval.reviewer_id",
+    )
+    # HR relationships
+    attendance_records: Mapped[list["AttendanceRecord"]] = relationship(
+        back_populates="employee",
+        foreign_keys="AttendanceRecord.employee_id",
+    )
+    recorded_attendances: Mapped[list["AttendanceRecord"]] = relationship(
+        back_populates="recorder",
+        foreign_keys="AttendanceRecord.recorded_by",
+    )
+    leave_requests: Mapped[list["LeaveRequest"]] = relationship(
+        back_populates="employee",
+        foreign_keys="LeaveRequest.employee_id",
+    )
+    reviewed_leaves: Mapped[list["LeaveRequest"]] = relationship(
+        back_populates="reviewer",
+        foreign_keys="LeaveRequest.reviewer_id",
+    )
+    headed_departments: Mapped[list["Department"]] = relationship(
+        back_populates="head",
+        foreign_keys="Department.head_id",
     )
 
 
@@ -428,3 +518,127 @@ class SaasTenant(Base):
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+# ===========================================================================
+# HR Module — Phase 1 New Tables
+# ===========================================================================
+
+
+class Department(Base):
+    """Organisational departments with optional department head linkage."""
+
+    __tablename__ = "departments"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_departments_tenant_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    head_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    head: Mapped[Optional["Employee"]] = relationship(
+        back_populates="headed_departments",
+        foreign_keys=[head_id],
+    )
+
+
+class AttendanceRecord(Base):
+    """Daily attendance entry per employee — check-in/out times and status."""
+
+    __tablename__ = "attendance_records"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "employee_id", "date",
+            name="uq_attendance_emp_date",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    check_in: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    check_out: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[AttendanceStatus] = mapped_column(
+        _enum_type(AttendanceStatus),
+        nullable=False,
+        default=AttendanceStatus.PRESENT,
+        index=True,
+    )
+    work_hours: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    recorded_by: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    employee: Mapped["Employee"] = relationship(
+        back_populates="attendance_records",
+        foreign_keys=[employee_id],
+    )
+    recorder: Mapped["Employee"] = relationship(
+        back_populates="recorded_attendances",
+        foreign_keys=[recorded_by],
+    )
+
+
+class LeaveRequest(Base):
+    """Employee leave requests with Manager/Admin approval workflow."""
+
+    __tablename__ = "leave_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    leave_type: Mapped[LeaveType] = mapped_column(
+        _enum_type(LeaveType),
+        nullable=False,
+        default=LeaveType.ANNUAL,
+        index=True,
+    )
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    days_count: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[LeaveStatus] = mapped_column(
+        _enum_type(LeaveStatus),
+        nullable=False,
+        default=LeaveStatus.PENDING,
+        index=True,
+    )
+    reviewer_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    employee: Mapped["Employee"] = relationship(
+        back_populates="leave_requests",
+        foreign_keys=[employee_id],
+    )
+    reviewer: Mapped[Optional["Employee"]] = relationship(
+        back_populates="reviewed_leaves",
+        foreign_keys=[reviewer_id],
+    )
