@@ -3,11 +3,24 @@ import {
   AgentResumeApiResponse,
   AgentTarget,
   ApprovalItem,
+  AttendanceCreatePayload,
+  AttendanceRecord,
+  AttendanceSummary,
+  AttendanceUpdatePayload,
   AuthSession,
   ChatMessage,
+  Department,
+  DepartmentCreatePayload,
+  DepartmentUpdatePayload,
   EmployeeAccount,
+  EmployeeHRCreatePayload,
+  EmployeeHRProfile,
+  EmployeeHRUpdatePayload,
   ERPItem,
   HealthPayload,
+  LeaveDecisionPayload,
+  LeaveRequest,
+  LeaveRequestCreatePayload,
   LlmMeta,
   PurchaseOrderRow,
   ROLE_DIRECTORY,
@@ -1347,4 +1360,172 @@ export async function decideSaasRegistration(
   } catch (err) {
     return { ok: false, errorMessage: String(err) };
   }
+}
+
+// ---------------------------------------------------------------------------
+// HR Module API Helpers (Phase 4)
+// ---------------------------------------------------------------------------
+
+async function hrRequest<T>(
+  token: string | null,
+  path: string,
+  options?: { method?: string; body?: unknown }
+): Promise<{ ok: boolean; data?: T; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+    };
+    if (options?.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    const resp = await fetch(apiUrl(path), {
+      method: options?.method || "GET",
+      headers,
+      body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, data: body as T };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+function buildQuery(params?: Record<string, string | number | undefined | null>): string {
+  if (!params) return "";
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") {
+      sp.set(k, String(v));
+    }
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
+export async function fetchHREmployees(
+  token: string | null,
+  params?: { department?: string; employment_status?: string; q?: string; page?: number; page_size?: number }
+) {
+  return hrRequest<EmployeeHRProfile[]>(token, `/api/hr/employees${buildQuery(params)}`);
+}
+
+export async function fetchHREmployee(token: string | null, id: number) {
+  return hrRequest<EmployeeHRProfile>(token, `/api/hr/employees/${id}`);
+}
+
+export async function createHREmployee(token: string | null, data: EmployeeHRCreatePayload) {
+  return hrRequest<EmployeeHRProfile>(token, "/api/hr/employees", { method: "POST", body: data });
+}
+
+export async function updateHREmployee(
+  token: string | null,
+  id: number,
+  data: EmployeeHRUpdatePayload
+) {
+  return hrRequest<EmployeeHRProfile>(token, `/api/hr/employees/${id}`, {
+    method: "PUT",
+    body: data,
+  });
+}
+
+export async function deleteHREmployee(token: string | null, id: number) {
+  return hrRequest<EmployeeHRProfile>(token, `/api/hr/employees/${id}`, { method: "DELETE" });
+}
+
+export async function fetchAttendance(
+  token: string | null,
+  params?: {
+    employee_id?: number;
+    date_from?: string;
+    date_to?: string;
+    status?: string;
+    page?: number;
+    page_size?: number;
+  }
+) {
+  return hrRequest<AttendanceRecord[]>(token, `/api/hr/attendance${buildQuery(params)}`);
+}
+
+export async function createAttendance(token: string | null, data: AttendanceCreatePayload) {
+  return hrRequest<AttendanceRecord>(token, "/api/hr/attendance", { method: "POST", body: data });
+}
+
+export async function updateAttendance(
+  token: string | null,
+  id: number,
+  data: AttendanceUpdatePayload
+) {
+  return hrRequest<AttendanceRecord>(token, `/api/hr/attendance/${id}`, {
+    method: "PUT",
+    body: data,
+  });
+}
+
+export async function deleteAttendance(token: string | null, id: number) {
+  return hrRequest<{ status: string; record_id: number }>(token, `/api/hr/attendance/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchAttendanceSummary(
+  token: string | null,
+  month: string,
+  employee_id?: number
+) {
+  return hrRequest<AttendanceSummary[]>(
+    token,
+    `/api/hr/attendance/summary${buildQuery({ month, employee_id })}`
+  );
+}
+
+export async function fetchLeaveRequests(
+  token: string | null,
+  params?: { employee_id?: number; status?: string; page?: number; page_size?: number }
+) {
+  return hrRequest<LeaveRequest[]>(token, `/api/hr/leave${buildQuery(params)}`);
+}
+
+export async function fetchMyLeaveRequests(token: string | null) {
+  return hrRequest<LeaveRequest[]>(token, "/api/hr/leave/my");
+}
+
+export async function createLeaveRequest(token: string | null, data: LeaveRequestCreatePayload) {
+  return hrRequest<LeaveRequest>(token, "/api/hr/leave", { method: "POST", body: data });
+}
+
+export async function decideLeaveRequest(
+  token: string | null,
+  id: number,
+  data: LeaveDecisionPayload
+) {
+  return hrRequest<LeaveRequest>(token, `/api/hr/leave/${id}/decision`, {
+    method: "PUT",
+    body: data,
+  });
+}
+
+export async function cancelLeaveRequest(token: string | null, id: number) {
+  return hrRequest<{ status: string; leave_id: number }>(token, `/api/hr/leave/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchDepartments(token: string | null) {
+  return hrRequest<Department[]>(token, "/api/hr/departments");
+}
+
+export async function createDepartment(token: string | null, data: DepartmentCreatePayload) {
+  return hrRequest<Department>(token, "/api/hr/departments", { method: "POST", body: data });
+}
+
+export async function updateDepartment(
+  token: string | null,
+  id: number,
+  data: DepartmentUpdatePayload
+) {
+  return hrRequest<Department>(token, `/api/hr/departments/${id}`, { method: "PUT", body: data });
 }
