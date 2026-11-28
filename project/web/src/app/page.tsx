@@ -7,6 +7,7 @@ import { ApprovalQueue } from "@/components/ApprovalQueue";
 import { AiCopilotDrawer, PendingPrompt } from "@/components/AiCopilotDrawer";
 import { BrandMark } from "@/components/BrandMark";
 import { DashboardOverview } from "@/components/DashboardOverview";
+import { HRModule } from "@/components/HRModule";
 import { InventoryGrn } from "@/components/InventoryGrn";
 import { LoginPortal } from "@/components/LoginPortal";
 import { PosScreen } from "@/components/PosScreen";
@@ -281,6 +282,9 @@ export default function ZentioWorkspacePage() {
         if (role !== "Admin" && (activeTab === "rbac" || activeTab === "saas_tenants")) {
           setActiveTab("dashboard");
         }
+        if (role !== "Admin" && role !== "Manager" && activeTab === "hr") {
+          setActiveTab("dashboard");
+        }
         return;
       }
       setRoleSwitching(true);
@@ -289,6 +293,13 @@ export default function ZentioWorkspacePage() {
       if (res.ok && res.session) {
         setSession(res.session);
         if (res.session.role !== "Admin" && (activeTab === "rbac" || activeTab === "saas_tenants")) {
+          setActiveTab("dashboard");
+        }
+        if (
+          res.session.role !== "Admin" &&
+          res.session.role !== "Manager" &&
+          activeTab === "hr"
+        ) {
           setActiveTab("dashboard");
         }
       }
@@ -566,6 +577,7 @@ export default function ZentioWorkspacePage() {
               pos: ["pos:checkout", "pos:void_sale", "pos:view_sales", "pos:agent"],
               inventory: ["inventory:view", "inventory:grn_receive", "inventory:adjust_stock", "inventory:edit_items", "inventory:returns"],
               approvals: ["po:view", "po:create", "po:approve"],
+              hr: ["hr:view_employees", "hr:manage_attendance", "hr:approve_leave"],
               stickers: ["stickers:print"],
               reports: ["reports:view"],
               traces: ["traces:view"],
@@ -577,7 +589,9 @@ export default function ZentioWorkspacePage() {
             const allowed =
               activeTab === "saas_tenants"
                 ? isPlatformAdmin
-                : !perms || req.some((t) => perms.includes(t));
+                : activeTab === "hr" && (session.role === "Manager" || session.role === "Admin")
+                  ? true
+                  : !perms || req.some((t) => perms.includes(t));
             if (!allowed) {
               return (
                 <div className="mx-auto my-8 max-w-lg rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center shadow-xs">
@@ -651,6 +665,16 @@ export default function ZentioWorkspacePage() {
               approvals={approvals}
               onApprovalsChange={setApprovals}
               onRefreshAll={handleWorkflowCompleted}
+            />
+          )}
+
+          {activeTab === "hr" && (
+            <HRModule
+              token={session.token}
+              isOnline={session.online}
+              isOnboardingLocked={isOnboardingLocked}
+              activeRole={session.role}
+              currentUsername={session.username}
             />
           )}
 

@@ -30,6 +30,7 @@ from .database import (
 from .routers.agent_api import router as agent_api_router
 from .routers.approvals import router as approvals_router
 from .routers.grn import router as grn_router
+from .routers.hr import router as hr_router
 from .routers.po import router as po_router
 from .routers.pos import router as pos_router
 from .routers.rbac import router as rbac_router
@@ -132,6 +133,7 @@ def create_app(target_engine: Optional[AsyncEngine] = None) -> FastAPI:
     application.include_router(agent_api_router)
     application.include_router(rbac_router)
     application.include_router(saas_router)
+    application.include_router(hr_router)
 
     # Guarantee unmatched /api/* routes always return JSON 404 rather than static index.html.
     @application.api_route(

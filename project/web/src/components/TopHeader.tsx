@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Sparkles,
+  Users,
 } from "lucide-react";
 import { HealthPayload, LlmMeta, ROLE_DIRECTORY, Role, TabId } from "@/types/erp";
 import { TAB_TITLES } from "@/lib/telemetry";
@@ -49,6 +50,7 @@ const TAB_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   pos: ShoppingCart,
   inventory: Boxes,
   approvals: CheckSquare,
+  hr: Users,
   stickers: Printer,
   reports: FileBarChart2,
   traces: Server,
