@@ -22,11 +22,18 @@ from .database import create_session_factory, dispose_engine, engine, init_db
 from .models import (
     AgentCase,
     Approval,
+    AttendanceRecord,
+    AttendanceStatus,
+    Department,
     Employee,
     EmployeeRole,
+    EmploymentStatus,
     GRNLine,
     GoodsReceivedNote,
     Item,
+    LeaveRequest,
+    LeaveStatus,
+    LeaveType,
     MovementType,
     POLine,
     PurchaseOrder,
@@ -81,6 +88,10 @@ async def _clear_tenant_data(session: AsyncSession, tenant_id: str) -> None:
         PurchaseOrder,
         Item,
         Supplier,
+        # HR Phase 6 tables
+        LeaveRequest,
+        AttendanceRecord,
+        Department,
         RoleDefinition,
         Employee,
     ):
@@ -165,7 +176,7 @@ async def seed_database(
     fake.seed_instance(seed)
     demo_pw_hash = hash_password("password123")
 
-    # 1. Five Demo Employees (exact 5-tier RBAC)
+    # 1. Five Demo Employees (exact 5-tier RBAC with HR profile fields)
     employee_rows = [
         {
             "id": 1,
@@ -175,6 +186,16 @@ async def seed_database(
             "role": EmployeeRole.CASHIER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1001",
+            # HR profile
+            "full_name": "Kasun Perera",
+            "department": "Sales",
+            "job_title": "POS Cashier",
+            "salary": 45000.0,
+            "national_id": "199587654321",
+            "address": "12 Galle Road, Colombo 03",
+            "emergency_contact_name": "Nimal Perera",
+            "emergency_contact_phone": "+94771234001",
+            "employment_status": EmploymentStatus.ACTIVE,
         },
         {
             "id": 2,
@@ -184,6 +205,16 @@ async def seed_database(
             "role": EmployeeRole.STOREKEEPER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1002",
+            # HR profile
+            "full_name": "Dilani Fernando",
+            "department": "Warehouse",
+            "job_title": "Warehouse Keeper",
+            "salary": 55000.0,
+            "national_id": "200012349876",
+            "address": "45 Kandy Road, Kelaniya",
+            "emergency_contact_name": "Ravi Fernando",
+            "emergency_contact_phone": "+94771234002",
+            "employment_status": EmploymentStatus.ACTIVE,
         },
         {
             "id": 3,
@@ -193,6 +224,16 @@ async def seed_database(
             "role": EmployeeRole.PURCHASING_OFFICER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1003",
+            # HR profile
+            "full_name": "Saman Wijesinghe",
+            "department": "Procurement",
+            "job_title": "Purchasing Officer",
+            "salary": 75000.0,
+            "national_id": "198811112233",
+            "address": "7 Duplication Road, Colombo 05",
+            "emergency_contact_name": "Mala Wijesinghe",
+            "emergency_contact_phone": "+94771234003",
+            "employment_status": EmploymentStatus.ACTIVE,
         },
         {
             "id": 4,
@@ -202,6 +243,16 @@ async def seed_database(
             "role": EmployeeRole.MANAGER,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1004",
+            # HR profile
+            "full_name": "Priya Mendis",
+            "department": "Operations",
+            "job_title": "Operations Manager",
+            "salary": 120000.0,
+            "national_id": "199012345678",
+            "address": "22 Flower Road, Colombo 07",
+            "emergency_contact_name": "Ajith Mendis",
+            "emergency_contact_phone": "+94771234004",
+            "employment_status": EmploymentStatus.ACTIVE,
         },
         {
             "id": 5,
@@ -211,6 +262,16 @@ async def seed_database(
             "role": EmployeeRole.ADMIN,
             "password_hash": demo_pw_hash,
             "masked_contact": "+94-77-***-1005",
+            # HR profile
+            "full_name": "Roshan Almeida",
+            "department": "IT",
+            "job_title": "System Administrator",
+            "salary": 180000.0,
+            "national_id": "198500011122",
+            "address": "55 Bauddhaloka Mawatha, Colombo 04",
+            "emergency_contact_name": "Sonia Almeida",
+            "emergency_contact_phone": "+94771234005",
+            "employment_status": EmploymentStatus.ACTIVE,
         },
     ]
 
@@ -807,6 +868,227 @@ async def seed_database(
             )
             next_movement_id += 1
 
+    # HR Phase 6 — Departments, Attendance Records, Leave Requests
+    # -------------------------------------------------------------------
+
+    # Departments
+    dept_rows: list[dict[str, Any]] = [
+        {
+            "id": 1,
+            "tenant_id": active_tenant,
+            "name": "Sales",
+            "description": "POS retail and customer-facing sales operations",
+            "head_id": 4,  # manager1
+            "created_at": anchor_time - timedelta(days=90),
+        },
+        {
+            "id": 2,
+            "tenant_id": active_tenant,
+            "name": "Warehouse",
+            "description": "Goods receipt, storage, and stock management",
+            "head_id": 2,  # storekeeper1
+            "created_at": anchor_time - timedelta(days=90),
+        },
+        {
+            "id": 3,
+            "tenant_id": active_tenant,
+            "name": "Procurement",
+            "description": "Supplier management and purchase order processing",
+            "head_id": 3,  # purchasing1
+            "created_at": anchor_time - timedelta(days=90),
+        },
+        {
+            "id": 4,
+            "tenant_id": active_tenant,
+            "name": "Operations",
+            "description": "Overall operational oversight and management",
+            "head_id": 4,  # manager1
+            "created_at": anchor_time - timedelta(days=90),
+        },
+        {
+            "id": 5,
+            "tenant_id": active_tenant,
+            "name": "IT",
+            "description": "System administration, infrastructure, and security",
+            "head_id": 5,  # admin1
+            "created_at": anchor_time - timedelta(days=90),
+        },
+    ]
+
+    # Attendance Records: last 7 days for all 5 demo employees
+    # Planted: cashier1 was LATE on day 3, storekeeper1 ABSENT on day 5
+    att_rows: list[dict[str, Any]] = []
+    next_att_id = 1
+    att_schedule: dict[int, dict[int, tuple[str, str, str]]] = {
+        # employee_id -> day_offset -> (status, check_in_time, check_out_time)
+        1: {  # cashier1
+            1: ("PRESENT", "08:00:00", "17:00:00"),
+            2: ("PRESENT", "07:55:00", "17:05:00"),
+            3: ("LATE", "09:20:00", "17:30:00"),    # planted LATE
+            4: ("PRESENT", "07:58:00", "17:00:00"),
+            5: ("PRESENT", "08:02:00", "17:00:00"),
+            6: ("PRESENT", "08:00:00", "16:58:00"),
+            7: ("PRESENT", "07:50:00", "17:10:00"),
+        },
+        2: {  # storekeeper1
+            1: ("PRESENT", "08:00:00", "17:00:00"),
+            2: ("PRESENT", "08:05:00", "17:00:00"),
+            3: ("PRESENT", "07:55:00", "17:00:00"),
+            4: ("PRESENT", "08:00:00", "17:00:00"),
+            5: ("ABSENT", "", ""),                   # planted ABSENT
+            6: ("PRESENT", "08:00:00", "17:00:00"),
+            7: ("PRESENT", "08:00:00", "17:00:00"),
+        },
+        3: {  # purchasing1
+            1: ("PRESENT", "09:00:00", "18:00:00"),
+            2: ("PRESENT", "09:00:00", "18:00:00"),
+            3: ("PRESENT", "09:00:00", "18:00:00"),
+            4: ("HALF_DAY", "09:00:00", "13:00:00"),
+            5: ("PRESENT", "09:00:00", "18:00:00"),
+            6: ("PRESENT", "09:00:00", "18:00:00"),
+            7: ("PRESENT", "09:00:00", "18:00:00"),
+        },
+        4: {  # manager1
+            1: ("PRESENT", "08:30:00", "18:30:00"),
+            2: ("PRESENT", "08:30:00", "18:30:00"),
+            3: ("PRESENT", "08:30:00", "18:30:00"),
+            4: ("PRESENT", "08:30:00", "18:30:00"),
+            5: ("PRESENT", "08:30:00", "18:30:00"),
+            6: ("PRESENT", "08:30:00", "18:30:00"),
+            7: ("PRESENT", "08:30:00", "18:30:00"),
+        },
+        5: {  # admin1
+            1: ("PRESENT", "08:00:00", "17:00:00"),
+            2: ("PRESENT", "08:00:00", "17:00:00"),
+            3: ("PRESENT", "08:00:00", "17:00:00"),
+            4: ("PRESENT", "08:00:00", "17:00:00"),
+            5: ("PRESENT", "08:00:00", "17:00:00"),
+            6: ("ON_LEAVE", "", ""),
+            7: ("PRESENT", "08:00:00", "17:00:00"),
+        },
+    }
+
+    for emp_id, days in att_schedule.items():
+        for day_offset, (att_status, ci_time, co_time) in days.items():
+            att_date = (anchor_time - timedelta(days=day_offset)).date()
+            check_in: datetime | None = None
+            check_out: datetime | None = None
+            work_hours: float | None = None
+            if ci_time:
+                h, m, s = ci_time.split(":")
+                check_in = (anchor_time - timedelta(days=day_offset)).replace(
+                    hour=int(h), minute=int(m), second=int(s), microsecond=0
+                )
+            if co_time:
+                h, m, s = co_time.split(":")
+                check_out = (anchor_time - timedelta(days=day_offset)).replace(
+                    hour=int(h), minute=int(m), second=int(s), microsecond=0
+                )
+            if check_in and check_out:
+                work_hours = round((check_out - check_in).total_seconds() / 3600, 2)
+            now_ts = anchor_time
+            att_rows.append(
+                {
+                    "id": next_att_id,
+                    "tenant_id": active_tenant,
+                    "employee_id": emp_id,
+                    "date": att_date,
+                    "check_in": check_in,
+                    "check_out": check_out,
+                    "status": AttendanceStatus(att_status),
+                    "work_hours": work_hours,
+                    "notes": None,
+                    "recorded_by": 4,  # manager1 recorded all
+                    "created_at": now_ts,
+                    "updated_at": now_ts,
+                }
+            )
+            next_att_id += 1
+
+    # Leave Requests: realistic mix of PENDING / APPROVED / REJECTED
+    leave_rows: list[dict[str, Any]] = [
+        # cashier1 — approved annual leave (past)
+        {
+            "id": 1,
+            "tenant_id": active_tenant,
+            "employee_id": 1,
+            "leave_type": LeaveType.ANNUAL,
+            "start_date": (anchor_time - timedelta(days=14)).date(),
+            "end_date": (anchor_time - timedelta(days=12)).date(),
+            "days_count": 3.0,
+            "reason": "Family trip to Kandy",
+            "status": LeaveStatus.APPROVED,
+            "reviewer_id": 4,
+            "decision_note": "Approved — adequate coverage confirmed.",
+            "created_at": anchor_time - timedelta(days=20),
+            "updated_at": anchor_time - timedelta(days=18),
+        },
+        # storekeeper1 — pending sick leave
+        {
+            "id": 2,
+            "tenant_id": active_tenant,
+            "employee_id": 2,
+            "leave_type": LeaveType.SICK,
+            "start_date": (anchor_time + timedelta(days=2)).date(),
+            "end_date": (anchor_time + timedelta(days=3)).date(),
+            "days_count": 2.0,
+            "reason": "Medical appointment",
+            "status": LeaveStatus.PENDING,
+            "reviewer_id": None,
+            "decision_note": None,
+            "created_at": anchor_time - timedelta(days=1),
+            "updated_at": anchor_time - timedelta(days=1),
+        },
+        # purchasing1 — rejected leave (conflict with PO deadline)
+        {
+            "id": 3,
+            "tenant_id": active_tenant,
+            "employee_id": 3,
+            "leave_type": LeaveType.ANNUAL,
+            "start_date": (anchor_time + timedelta(days=5)).date(),
+            "end_date": (anchor_time + timedelta(days=7)).date(),
+            "days_count": 3.0,
+            "reason": "Personal travel",
+            "status": LeaveStatus.REJECTED,
+            "reviewer_id": 4,
+            "decision_note": "Rejected — critical PO approvals required during this period.",
+            "created_at": anchor_time - timedelta(days=5),
+            "updated_at": anchor_time - timedelta(days=3),
+        },
+        # admin1 — approved other leave (day 6 absence above)
+        {
+            "id": 4,
+            "tenant_id": active_tenant,
+            "employee_id": 5,
+            "leave_type": LeaveType.OTHER,
+            "start_date": (anchor_time - timedelta(days=6)).date(),
+            "end_date": (anchor_time - timedelta(days=6)).date(),
+            "days_count": 1.0,
+            "reason": "Official duty — vendor site visit",
+            "status": LeaveStatus.APPROVED,
+            "reviewer_id": 4,
+            "decision_note": "Approved.",
+            "created_at": anchor_time - timedelta(days=8),
+            "updated_at": anchor_time - timedelta(days=7),
+        },
+        # cashier1 — pending upcoming leave
+        {
+            "id": 5,
+            "tenant_id": active_tenant,
+            "employee_id": 1,
+            "leave_type": LeaveType.ANNUAL,
+            "start_date": (anchor_time + timedelta(days=10)).date(),
+            "end_date": (anchor_time + timedelta(days=12)).date(),
+            "days_count": 3.0,
+            "reason": "Year-end holiday",
+            "status": LeaveStatus.PENDING,
+            "reviewer_id": None,
+            "decision_note": None,
+            "created_at": anchor_time - timedelta(days=2),
+            "updated_at": anchor_time - timedelta(days=2),
+        },
+    ]
+
     # Persist in FK-safe order
     await _insert_in_chunks(session, Employee, employee_rows)
     await _insert_in_chunks(session, Supplier, supplier_rows)
@@ -818,6 +1100,10 @@ async def seed_database(
     await _insert_in_chunks(session, Sale, sale_rows)
     await _insert_in_chunks(session, SaleLine, sale_line_rows)
     await _insert_in_chunks(session, StockMovement, movement_rows)
+    # HR Phase 6 tables (FK order: employees must already exist)
+    await _insert_in_chunks(session, Department, dept_rows)
+    await _insert_in_chunks(session, AttendanceRecord, att_rows)
+    await _insert_in_chunks(session, LeaveRequest, leave_rows)
 
     # Synchronize PostgreSQL SERIAL sequences after explicit primary-key seeding
     bind = session.get_bind()
@@ -833,6 +1119,9 @@ async def seed_database(
             "sales",
             "sale_lines",
             "stock_movements",
+            "departments",
+            "attendance_records",
+            "leave_requests",
         ):
             await session.execute(
                 text(
@@ -855,6 +1144,10 @@ async def seed_database(
         "sales": len(sale_rows),
         "sale_lines": len(sale_line_rows),
         "stock_movements": len(movement_rows),
+        # HR Phase 6
+        "departments": len(dept_rows),
+        "attendance_records": len(att_rows),
+        "leave_requests": len(leave_rows),
     }
     return {
         "seeded": True,
