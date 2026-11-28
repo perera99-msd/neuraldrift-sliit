@@ -7,6 +7,7 @@ import { ApprovalQueue } from "@/components/ApprovalQueue";
 import { AiCopilotDrawer, PendingPrompt } from "@/components/AiCopilotDrawer";
 import { BrandMark } from "@/components/BrandMark";
 import { DashboardOverview } from "@/components/DashboardOverview";
+import { HRModule } from "@/components/HRModule";
 import { InventoryGrn } from "@/components/InventoryGrn";
 import { LoginPortal } from "@/components/LoginPortal";
 import { PosScreen } from "@/components/PosScreen";
@@ -264,6 +265,9 @@ export default function ZentioWorkspacePage() {
         if (role !== "Admin" && (activeTab === "rbac" || activeTab === "saas_tenants")) {
           setActiveTab("dashboard");
         }
+        if (role !== "Admin" && role !== "Manager" && activeTab === "hr") {
+          setActiveTab("dashboard");
+        }
         return;
       }
       setRoleSwitching(true);
@@ -272,6 +276,13 @@ export default function ZentioWorkspacePage() {
       if (res.ok && res.session) {
         setSession(res.session);
         if (res.session.role !== "Admin" && (activeTab === "rbac" || activeTab === "saas_tenants")) {
+          setActiveTab("dashboard");
+        }
+        if (
+          res.session.role !== "Admin" &&
+          res.session.role !== "Manager" &&
+          activeTab === "hr"
+        ) {
           setActiveTab("dashboard");
         }
       }
@@ -586,6 +597,16 @@ export default function ZentioWorkspacePage() {
               approvals={approvals}
               onApprovalsChange={setApprovals}
               onRefreshAll={handleWorkflowCompleted}
+            />
+          )}
+
+          {activeTab === "hr" && (
+            <HRModule
+              token={session.token}
+              isOnline={session.online}
+              isOnboardingLocked={isOnboardingLocked}
+              activeRole={session.role}
+              currentUsername={session.username}
             />
           )}
 
