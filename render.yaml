@@ -1,0 +1,70 @@
+# ==============================================================================
+# Zentio ERP — Render Free Web Service Blueprint (100% Free Tier)
+# ==============================================================================
+# Render Free Tier Notes:
+#   - 750 free instance hours/month (no credit card required for free tier).
+#   - Automatically spins down after 15 minutes of inactivity (~30-60s cold start).
+#     TIP FOR LIVE DEMOS / JUDGING: Open /api/health 2 minutes before presenting!
+#   - Ephemeral local filesystem: any local SQLite file resets on redeploy/restart.
+#     Always configure an external Neon Serverless PostgreSQL (Free Tier) URL in
+#     `NEON_DATABASE_URL` as Tier-1 primary DB; local SQLite remains active as
+#     automatic Tier-2 failover (`DB_FAILOVER_ENABLED=true`).
+# ==============================================================================
+
+services:
+  - type: web
+    name: zentio-erp
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      # Core runtime settings (non-secret)
+      - key: PORT
+        value: "8000"
+      - key: APP_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "true"
+      - key: DB_FAILOVER_ENABLED
+        value: "true"
+      - key: LOGIN_EMAIL_ENABLED
+        value: "false"
+      - key: DEFAULT_TENANT_ID
+        value: tenant_demo
+      - key: CORS_ORIGINS
+        value: "*"
+
+      # LLM routing defaults (free-tier model pool)
+      - key: LLM_MODEL
+        value: gemini/gemini-3.5-flash-lite
+      - key: LLM_MODEL_SELECTION_STRATEGY
+        value: provider_round_robin
+      - key: LLM_MODELS_PER_KEY
+        value: "2"
+      - key: LLM_AUTO_MIGRATE_DEPRECATED
+        value: "true"
+
+      # SaaS billing defaults (non-secret)
+      - key: SAAS_WHATSAPP_NUMBER
+        value: "+94766055480"
+      - key: SAAS_MONTHLY_PRICE_LKR
+        value: "14900"
+      - key: PAYHERE_ENABLED
+        value: "false"
+
+      # Secrets — populate manually in Render Dashboard (never commit real values)
+      - key: JWT_SECRET
+        sync: false
+      - key: NEON_DATABASE_URL
+        sync: false
+      - key: LLM_API_KEY_1
+        sync: false
+      # Optional extra free-tier failover keys (uncomment or add in Render Dashboard):
+      # - key: LLM_API_KEY_2
+      #   sync: false
+      # - key: LLM_API_KEY_3
+      #   sync: false
