@@ -3,13 +3,14 @@
 .env.local
 .env.*.local
 
-# Local Development Reference Plans (do not push)
-*Complete Project Plan*.pdf
-*Master Development Plan*.pdf
+# Local Development Reference Plans & PDFs (do not push)
+*.pdf
 
-# Local-only private tracking (never push)
+# Local-only private tracking & internal blueprints (never push)
 LOCAL_DEV_TRACKER.md
-zentio_full_system_architecture.md
+zentio_full_system_architecture*.md
+/ARCHITECTURE*.md
+README_2.md
 
 # Databases & Runtime Logs
 *.db
