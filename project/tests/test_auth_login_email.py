@@ -43,7 +43,9 @@ async def _make_env(db_path: Path):
 async def test_sign_in_by_email_tenant_and_db_saved_email_audit(tmp_path: Path) -> None:
     log_file = tmp_path / "login_emails.jsonl"
     prev_log = os.environ.get("LOGIN_EMAIL_LOG_PATH")
+    prev_enabled = os.environ.get("LOGIN_EMAIL_ENABLED")
     os.environ["LOGIN_EMAIL_LOG_PATH"] = str(log_file)
+    os.environ["LOGIN_EMAIL_ENABLED"] = "true"
     get_settings.cache_clear()
 
     app, engine, _sf = await _make_env(tmp_path / "auth_email.db")
@@ -128,6 +130,10 @@ async def test_sign_in_by_email_tenant_and_db_saved_email_audit(tmp_path: Path) 
             os.environ.pop("LOGIN_EMAIL_LOG_PATH", None)
         else:
             os.environ["LOGIN_EMAIL_LOG_PATH"] = prev_log
+        if prev_enabled is None:
+            os.environ.pop("LOGIN_EMAIL_ENABLED", None)
+        else:
+            os.environ["LOGIN_EMAIL_ENABLED"] = prev_enabled
         get_settings.cache_clear()
         await dispose_engine(engine)
 
@@ -136,6 +142,7 @@ async def test_sign_in_by_email_tenant_and_db_saved_email_audit(tmp_path: Path) 
 async def test_sign_in_sends_real_smtp_to_db_user_email(tmp_path: Path) -> None:
     log_file = tmp_path / "smtp_emails.jsonl"
     env_overrides = {
+        "LOGIN_EMAIL_ENABLED": "true",
         "LOGIN_EMAIL_LOG_PATH": str(log_file),
         "SMTP_HOST": "smtp.example.com",
         "SMTP_PORT": "587",
