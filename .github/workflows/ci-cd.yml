@@ -106,13 +106,30 @@ jobs:
 
       - name: Verify 90-case benchmark SHA-256 fingerprint
         run: |
-          python -c "
-          from project.benchmarks.scorer import suite_fingerprint
-          expected = '56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e'
+          python - <<'EOF'
+          import hashlib
+          from project.benchmarks.scorer import SUITE_FILES, load_suite_bytes, suite_fingerprint
+
+          expected_crlf = "56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e"
+          expected_lf = "e205a1b0b402fe066d29c55fc6f37496267f456d699ea0500cc7c26acd9d3d63"
           actual = suite_fingerprint()
-          assert actual == expected, f'Benchmark SHA-256 mismatch: {actual} != {expected}'
-          print('Benchmark SHA-256 lock verified:', actual)
-          "
+
+          # Normalize line endings to CRLF to verify exact match with locked Windows fingerprint
+          crlf_digest = hashlib.sha256()
+          for key in sorted(SUITE_FILES):
+              raw = load_suite_bytes(key).replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+              crlf_digest.update(raw)
+          normalized_crlf = crlf_digest.hexdigest()
+
+          assert actual in {expected_crlf, expected_lf}, (
+              f"Benchmark SHA-256 mismatch: {actual} not in ({expected_crlf}, {expected_lf})"
+          )
+          assert normalized_crlf == expected_crlf, (
+              f"Normalized CRLF SHA-256 mismatch: {normalized_crlf} != {expected_crlf}"
+          )
+          print("Benchmark SHA-256 lock verified (raw):", actual)
+          print("Benchmark SHA-256 lock verified (CRLF-canonical):", normalized_crlf)
+          EOF
 
   # ---------------------------------------------------------------------------
   # Job 4: Free Render Deploy Hook Trigger (Optional, Secret-Gated)
