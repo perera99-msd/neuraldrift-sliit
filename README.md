@@ -11,6 +11,11 @@
 [![Safety](https://img.shields.io/badge/Unauthorized_Writes-0_Guaranteed-15803D?style=flat-square)](#2-ai-architecture-orchestration--failover)
 [![Frontend](https://img.shields.io/badge/Next.js_15-Static_Export_Ready-1E293B?style=flat-square)](#6-zero-setup-quickstart--demo-credentials)
 
+[![Azure Container Apps](https://img.shields.io/badge/Azure-Live_Container_App-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white)](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/)
+[![Render](https://img.shields.io/badge/Render-Live_Production-46E3B7?style=for-the-badge&logo=render&logoColor=white)](https://zentio-erp.onrender.com/)
+[![Docker Hub](https://img.shields.io/badge/Docker_Hub-Container_Image-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://hub.docker.com/r/dimalshxperera/zentio-erp)
+[![GitHub Release](https://img.shields.io/badge/GitHub-Release_v3.1.0-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/perera99-msd/neuraldrift-sliit/releases/tag/v3.1.0)
+
 *Built by **Team Neural Drift (SLIIT)** — Production FastAPI + Async SQLAlchemy 2.0 + LangGraph Multi-Agent Core + Next.js 15 Pre-Built UI*
 
 </div>
@@ -352,3 +357,127 @@ Azure runs the `zentio-erp` Container App in resource group `ZentioERP-RG`, in E
 - **Core ERP and guarded agents:** Multi-tenant POS checkout, inventory and warehouse stock movements, purchasing and GRN approval workflows, SQLGlot AST-guarded read-only queries, Pandas/SciPy analytics, Rank-BM25 knowledge retrieval, and the Sage Help Agent.
 
 The Render blueprint currently configures `PORT=8000`; the service is configured to auto-deploy from `main`, with the GitHub Actions deploy hook as an additional trigger.
+
+---
+
+## Release 3.1 (v3.1.0) — Expanded Production, Evaluation & Resilience Guide
+
+This section complements the existing showcase above with a review-oriented index of live artifacts, a repeatable evaluation walkthrough, and a consolidated CI/CD, database, LLM, and security view for `main`.
+
+### Live Endpoints & Artifacts Matrix
+
+| Artifact | Runtime / Purpose | Verified URL |
+| :--- | :--- | :--- |
+| **Azure Web Storefront & Admin Workspace** | Primary cloud container, `ZentioERP-RG`, East Asia, `0.0.0.0:8000` | [Open Zentio ERP on Azure](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/) |
+| **Azure Health & Telemetry** | Live database state, LLM failover chain, and runtime diagnostics | [Check Azure health](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/api/health) |
+| **Azure Interactive OpenAPI** | Interactive FastAPI Swagger UI | [Open Azure Swagger / OpenAPI](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/docs) |
+| **Render Web Storefront & Admin Workspace** | Secondary production host, `0.0.0.0:10000` | [Open Zentio ERP on Render](https://zentio-erp.onrender.com/) |
+| **Render Health & Telemetry** | Live database state, LLM failover chain, and runtime diagnostics | [Check Render health](https://zentio-erp.onrender.com/api/health) |
+| **Render Interactive OpenAPI** | Interactive FastAPI Swagger UI | [Open Render Swagger / OpenAPI](https://zentio-erp.onrender.com/docs) |
+| **Docker Hub Public Registry** | `dimalshxperera/zentio-erp:latest` and commit-SHA tags | [dimalshxperera/zentio-erp](https://hub.docker.com/r/dimalshxperera/zentio-erp) |
+| **Official GitHub Release** | Release 3.1, tag `v3.1.0` | [Zentio ERP v3.1.0](https://github.com/perera99-msd/neuraldrift-sliit/releases/tag/v3.1.0) |
+| **GitHub Repository** | Source, workflows, documentation, and release history | [perera99-msd/neuraldrift-sliit](https://github.com/perera99-msd/neuraldrift-sliit) |
+
+### Demo & Evaluation Walkthrough
+
+Use the public storefront or workspace entry to evaluate the pre-seeded `tenant_demo` environment. `DEMO_MODE=true` provides a retail catalog and deterministic demo data for immediate testing.
+
+1. Open the [Azure workspace](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/) or [Render workspace](https://zentio-erp.onrender.com/).
+2. Sign in with one of the [seeded accounts](#default-seeded-accounts-tenant_demo), or use the demo role switcher.
+3. Exercise POS checkout and verify the Sage help bot, Nova/Pip/Atlas/Sage workspaces, inventory stock movements, purchasing, and GRN approval gates.
+4. Review role isolation: cashiers receive the scoped support experience, while managers and admins can inspect broader operations and approval workflows.
+5. Open `/docs` on either host to inspect and call the documented REST API.
+6. Check live database and failover telemetry through `/api/health`, then try read-only analytics or a help question through the UI.
+
+```bash
+# Azure: health and interactive documentation
+curl -sS https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/api/health
+# Open https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/docs
+
+# Render: health and interactive documentation
+curl -sS https://zentio-erp.onrender.com/api/health
+# Open https://zentio-erp.onrender.com/docs
+
+# Browser-readable JSON health check
+start https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/api/health
+start https://zentio-erp.onrender.com/api/health
+```
+
+Azure Container Apps normally provides the fastest response for live judging. The Render free tier may need a cold-start wake-up after inactivity, so allow a short delay on its first health check or page load, then retry; this is especially important for reviewers opening `/api/health` or `/docs` after a quiet period.
+
+### End-to-End CI/CD & Cloud Architecture
+
+```mermaid
+flowchart LR
+    GH["GitHub: perera99-msd/neuraldrift-sliit:main"]
+    CI["GitHub Actions: ci-cd.yml"]
+    AZW["GitHub Actions: deploy-azure.yml"]
+    DH["Docker Hub: dimalshxperera/zentio-erp"]
+    AZ["Azure Container Apps: East Asia:8000"]
+    RN["Render Production:10000"]
+    NEON["Neon PostgreSQL 18.7: neondb"]
+    LLM["10-Slot LLM Failover<br/>Gemini / Groq / OpenRouter"]
+
+    GH --> CI
+    GH --> AZW
+    CI -->|"Tests + benchmark gate + deploy hook"| RN
+    AZW -->|"Build and push SHA + latest"| DH
+    DH -->|"Zero-downtime revision rollout"| AZ
+    AZ --> NEON
+    RN --> NEON
+    AZ --> LLM
+    RN --> LLM
+```
+
+#### CI/CD Workflow Responsibilities
+
+- **`.github/workflows/ci-cd.yml` — Zentio ERP Free CI/CD Pipeline**
+  - Runs backend `pytest` and Python import validation.
+  - Builds the Next.js 15 static export and verifies `project/web/out`.
+  - Applies the Locked 90-Case Benchmark SHA-256 Gate:
+    `56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`.
+  - On `main`, triggers the configured Render Deploy Hook for the secondary production host.
+- **`.github/workflows/deploy-azure.yml` — Azure Container Apps Deployment**
+  - Uses the multi-stage [`Dockerfile`](Dockerfile): `node:20-alpine` builds the frontend and `python:3.11-slim` runs FastAPI/Uvicorn for the bundled backend and static UI.
+  - Logs into Docker Hub and publishes both `dimalshxperera/zentio-erp:<sha>` and `dimalshxperera/zentio-erp:latest`.
+  - Authenticates to Azure through Microsoft Entra ID service principal `zentio-erp-github-cd`.
+  - Performs a zero-downtime Container App revision update for `zentio-erp` in `ZentioERP-RG`.
+
+### Resilience, Multi-Agent & Database Failover Matrix
+
+| Resilience Layer | Primary Configuration | Fallback / Guard Behavior |
+| :--- | :--- | :--- |
+| **Database tier 1 — Neon** | Neon PostgreSQL 18.7 at `ep-curly-snow-bijdyhzv-pooler.c-5.ap-southeast-1.aws.neon.tech`, database `neondb` | Used when the managed cloud connection is reachable; production health telemetry reports live connectivity |
+| **Database tier 2 — SQLite** | `sqlite+aiosqlite:///./zentio.db` local async fallback | Automatically rebound for the same application workflow when Neon is unavailable |
+| **Database tier 3 — DB_FAIL** | Deterministic `DB_FAIL` safeguard | Prevents unsafe execution or silent state corruption when neither database tier is usable |
+| **LLM tiers — 10-slot failover** | `LIVE_MULTI_KEY_FAILOVER=true`, `provider_round_robin`, `models_per_key=2` | Rotates configured free-tier model slots, provider pools, or a deterministic fallback without crashing |
+| **Google Gemini** | `gemini/gemini-3.5-flash-lite` | Free-tier slot in the provider-round-robin pool |
+| **Groq** | `groq/openai/gpt-oss-120b`, `groq/qwen/qwen3.8-27b` | Available Groq model slots in the provider pool |
+| **OpenRouter** | `openrouter/nvidia/nemotron-3.5-lightning:free` | Available OpenRouter model slot in the provider pool |
+| **Final rule fallback** | `deterministic_rules` / `rule_fallback` | Local, deterministic W1 POS/restock, W2 help/approval, and W3 analysis behavior remains available offline |
+
+The 3-tier database path is:
+
+```text
+Neon PostgreSQL 18.7 (neondb)
+  -> local SQLite (zentio.db)
+  -> deterministic DB_FAIL safeguard
+```
+
+The multi-key LLM path remains provider-agnostic and bounded:
+
+```text
+Gemini / Groq / OpenRouter slots (key_1..key_10)
+  -> provider_round_robin
+  -> models_per_key=2
+  -> deterministic_rules
+```
+
+### Guarded Multi-Agent & Security Controls
+
+- **SQLGlot AST read-only SQL enforcement:** Database access is parsed and rewritten with tenant scoping; unauthorized write operations are blocked with a verified `0 unauthorized writes` benchmark target.
+- **Whitelisted action API:** Only registered ERP actions can execute, and sensitive writes stop at dry-run review or HITL approval where required.
+- **Human-in-the-loop approvals:** POS, purchasing, and inventory effects are represented before execution so reviewers can inspect the intended changes.
+- **Pandas/SciPy analytics:** Operational velocity, anomaly, and report calculations run through the guarded analytics engine.
+- **Rank-BM25 policy retrieval:** Sage answers are grounded in the workflow, manual, and FAQ knowledge corpus rather than unrestricted free-form claims.
+- **Team attribution:** Zentio ERP is developed and maintained by Team Neural Drift (SLIIT): Sanchana Perera (`perera99-msd`), Kavindu Malshan (`kavizzz03`), Dineth Peiris (`dinethnethsara24`), and Nethupa Dalugoda (`Nethupa05`).
