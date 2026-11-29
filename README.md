@@ -274,11 +274,14 @@ npm --prefix project/web run build                         # Optional: rebuild N
 ```text
 neuraldrift-sliit/
 ├── .env.example                 # Non-secret env template (DB failover, 10 LLM slots, SMTP, WhatsApp/PayHere)
+├── Dockerfile                   # Multi-stage single-port production container (Next.js static + FastAPI)
 ├── README.md                    # Release 3.0 overview, screenshots, flowcharts & quickstart
+├── project-demo.mp4             # 5–10 min walkthrough demonstration video (H.264/AAC, <= 100 MB)
 ├── docs/
+│   ├── Proposal.docx            # Initial architecture proposal
 │   ├── Workflow.md              # Multi-agent architecture & Mermaid W1/W2/W3/failover diagrams
 │   ├── PROJECT_DETAILS.md       # Technical specifications, dependencies, Rule 03 AI disclosures & roadmap
-│   └── Proposal.docx            # Initial architecture proposal
+│   └── ARCHITECTURE.md          # Complete system architecture, 34-table ERD, Docker & CI/CD blueprint
 └── project/
     ├── main.py                  # Universal CLI (--seed, --serve, --demo, --benchmark, --s5)
     ├── config.py                # Pydantic Settings (DB failover, 10 LLM pools, billing, thresholds)
