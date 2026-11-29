@@ -446,3 +446,172 @@ async def test_saas_tenant_suspend_enable_and_reject_lifecycle(tmp_path: Path) -
             assert rej_me.json()["detail"]["code"] == "TENANT_REJECTED"
     finally:
         await dispose_engine(eng)
+
+
+@pytest.mark.asyncio
+async def test_saas_crud_whatsapp_payment_auto_overdue_and_payhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify Tenant CRUD, Main ERP protection, WhatsApp slip -> Admin approve, overdue auto-block, and PayHere IPN."""
+    import hashlib
+    from datetime import timedelta
+    from sqlalchemy import update
+    from project.config import get_settings
+    from project.erp.models import SaasTenant, utc_now
+
+    monkeypatch.setenv("PAYHERE_MERCHANT_ID", "1211149")
+    monkeypatch.setenv("PAYHERE_MERCHANT_SECRET", "test_secret_payhere_key")
+    monkeypatch.setattr(saas_mod, "SAAS_PAYMENT_PROOFS_DIR", tmp_path / "proofs")
+    get_settings.cache_clear()
+
+    app, eng = await _make_env(tmp_path / "saas_crud_billing.db")
+    sf = create_session_factory(eng)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            admin_login = await client.post(
+                "/api/auth/login", json={"username": "admin1", "password": "password123"}
+            )
+            assert admin_login.status_code == 200
+            admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+            # 1. Main Zentio ERP (`tenant_demo`) is protected from Edit / Delete / Suspend
+            edit_main = await client.put(
+                "/api/saas/tenants/tenant_demo",
+                headers=admin_headers,
+                json={"business_name": "Hacked Main ERP"},
+            )
+            assert edit_main.status_code == 400
+            assert edit_main.json()["detail"]["code"] == "PROTECTED_PLATFORM_TENANT"
+
+            del_main = await client.delete("/api/saas/tenants/tenant_demo", headers=admin_headers)
+            assert del_main.status_code == 400
+
+            # 2. Admin Create Tenant directly (Create CRUD)
+            create_resp = await client.post(
+                "/api/saas/tenants",
+                headers=admin_headers,
+                data={
+                    "business_name": "Colombo Spice Co",
+                    "owner_name": "Ruwan Silva",
+                    "email": "ruwan@colombospice.lk",
+                    "password": "password123",
+                    "status": "ACTIVE",
+                    "payment_status": "UNPAID",
+                },
+            )
+            assert create_resp.status_code == 201, create_resp.text
+            created_tenant = create_resp.json()
+            t_id = created_tenant["id"]
+            assert created_tenant["subscription_started_at"] is not None
+            assert created_tenant["next_payment_due_at"] is not None
+
+            # Login as tenant owner & verify WhatsApp +94766055480 in Settings /my-subscription
+            t_login = await client.post(
+                "/api/auth/login",
+                json={"username": "ruwan@colombospice.lk", "password": "password123"},
+            )
+            assert t_login.status_code == 200, t_login.text
+            t_headers = {"Authorization": f"Bearer {t_login.json()['access_token']}"}
+
+            sub_resp = await client.get("/api/saas/my-subscription", headers=t_headers)
+            assert sub_resp.status_code == 200
+            sub_data = sub_resp.json()
+            assert sub_data["whatsapp_number"] == "+94766055480"
+            assert sub_data["payhere"]["coming_soon"] is True
+
+            # 3. Tenant uploads WhatsApp bank deposit screenshot & marks as paid
+            fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+            slip_resp = await client.post(
+                "/api/saas/my-subscription/whatsapp-payment",
+                headers=t_headers,
+                data={"payment_reference": "BOC-778899", "note": "Sent on WhatsApp"},
+                files={"payment_proof": ("slip.png", fake_png, "image/png")},
+            )
+            assert slip_resp.status_code == 200, slip_resp.text
+            slip_json = slip_resp.json()
+            assert slip_json["payment_status"] == "PENDING_VERIFICATION"
+            assert slip_json["payment_proof_url"].startswith("/api/saas/payment-proofs/")
+
+            # 4. Admin inspects receipt & approves payment (+1 month)
+            approve_pay = await client.post(
+                f"/api/saas/tenants/{t_id}/approve-payment",
+                headers=admin_headers,
+                json={"extend_months": 1, "note": "Verified on WhatsApp"},
+            )
+            assert approve_pay.status_code == 200, approve_pay.text
+            assert approve_pay.json()["payment_status"] == "PAID"
+            assert approve_pay.json()["status"] == "ACTIVE"
+
+            # 5. Admin edits tenant details & manual status (Update CRUD)
+            upd_resp = await client.put(
+                f"/api/saas/tenants/{t_id}",
+                headers=admin_headers,
+                json={
+                    "business_name": "Colombo Spice Holdings",
+                    "status": "ACTIVE",
+                },
+            )
+            assert upd_resp.status_code == 200
+            assert upd_resp.json()["business_name"] == "Colombo Spice Holdings"
+
+            # 6. Auto-block when monthly due date passes without renewal
+            past_due = utc_now() - timedelta(days=2)
+            async with sf() as session:
+                await session.execute(
+                    update(SaasTenant)
+                    .where(SaasTenant.id == t_id)
+                    .values(next_payment_due_at=past_due, payment_status="UNPAID", status="ACTIVE")
+                )
+                await session.commit()
+
+            blocked_login = await client.post(
+                "/api/auth/login",
+                json={"username": "ruwan@colombospice.lk", "password": "password123"},
+            )
+            assert blocked_login.status_code == 403
+            assert blocked_login.json()["detail"]["code"] == "TENANT_SUSPENDED"
+
+            # 7. PayHere IPN Webhook auto-activates without manual admin approval when signed properly
+            merchant_id = "1211149"
+            order_id = f"{t_id}__ph01"
+            amount = "14900.00"
+            currency = "LKR"
+            status_code = "2"
+            sec_md5 = hashlib.md5(b"test_secret_payhere_key").hexdigest().upper()
+            sig = hashlib.md5(
+                f"{merchant_id}{order_id}{amount}{currency}{status_code}{sec_md5}".encode("utf-8")
+            ).hexdigest().upper()
+
+            ph_resp = await client.post(
+                "/api/saas/payhere/notify",
+                data={
+                    "merchant_id": merchant_id,
+                    "order_id": order_id,
+                    "payhere_amount": amount,
+                    "payhere_currency": currency,
+                    "status_code": status_code,
+                    "md5sig": sig,
+                    "payment_id": "PH-AUTO-999",
+                },
+            )
+            assert ph_resp.status_code == 200, ph_resp.text
+            assert ph_resp.json()["auto_approved"] is True
+
+            # Tenant is auto-re-enabled!
+            re_login = await client.post(
+                "/api/auth/login",
+                json={"username": "ruwan@colombospice.lk", "password": "password123"},
+            )
+            assert re_login.status_code == 200
+
+            # 8. Admin Delete Tenant (Delete CRUD)
+            del_resp = await client.delete(f"/api/saas/tenants/{t_id}", headers=admin_headers)
+            assert del_resp.status_code == 200
+            assert del_resp.json()["deleted"] is True
+    finally:
+        get_settings.cache_clear()
+        await dispose_engine(eng)
+

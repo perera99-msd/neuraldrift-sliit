@@ -13,10 +13,10 @@ import {
 import { Role } from "@/types/erp";
 
 const ROLE_STYLES: Record<Role, string> = {
-  Cashier: "bg-sky-50 text-sky-800 ring-sky-200",
-  Storekeeper: "bg-teal-50 text-teal-800 ring-teal-200",
-  Purchasing_Officer: "bg-violet-50 text-violet-800 ring-violet-200",
-  Manager: "bg-indigo-50 text-indigo-800 ring-indigo-200",
+  Cashier: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  Storekeeper: "bg-cyan-50 text-cyan-800 ring-cyan-200",
+  Purchasing_Officer: "bg-slate-100 text-slate-800 ring-slate-200",
+  Manager: "bg-indigo-100 text-indigo-800 ring-indigo-200",
   Admin: "bg-slate-900 text-white ring-slate-700",
 };
 
@@ -88,7 +88,7 @@ export function FallbackWarningBadge({ compact = false }: { compact?: boolean })
   return (
     <span
       title="Deterministic rule-based fallback executed (zero unauthorized DB writes)"
-      className={`inline-flex items-center gap-1 rounded-full bg-orange-100 font-mono font-bold text-orange-900 ring-1 ring-orange-300 ${
+      className={`inline-flex items-center gap-1 rounded-full bg-amber-50 font-mono font-bold text-amber-800 ring-1 ring-amber-200 ${
         compact ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-xs"
       }`}
     >

@@ -73,6 +73,7 @@ class MovementType(str, Enum):
     GRN = "GRN"
     ADJUSTMENT = "ADJUSTMENT"
     RETURN = "RETURN"
+    TRANSFER = "TRANSFER"
 
 
 class AgentCaseStatus(str, Enum):
@@ -531,6 +532,14 @@ class SaasTenant(Base):
     decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    subscription_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_payment_due_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_payment_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    payment_method: Mapped[str] = mapped_column(String(32), nullable=False, default="WHATSAPP_MANUAL")
+    payment_status: Mapped[str] = mapped_column(String(32), nullable=False, default="UNPAID", index=True)
+    payment_proof_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    payment_reference: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    payment_history_json: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
 
@@ -586,6 +595,7 @@ class ReturnNote(Base):
     reasons_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     total_returned_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING_CREDIT", index=True)
     created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
@@ -739,3 +749,311 @@ class LeaveRequest(Base):
         back_populates="reviewed_leaves",
         foreign_keys=[reviewer_id],
     )
+
+
+# ===========================================================================
+# Inventory Warehouses, Purchasing Bills & Sales (Order-to-Cash) Tables
+# ===========================================================================
+
+
+class Warehouse(Base):
+    """Physical warehouse, sales floor, or storage branch locations."""
+
+    __tablename__ = "warehouses"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "code", name="uq_warehouses_tenant_code"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    code: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    address: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    contact_person: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    phone: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=5000)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class WarehouseStock(Base):
+    """Per-warehouse item stock balance allocation."""
+
+    __tablename__ = "warehouse_stocks"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "warehouse_id", "item_id", name="uq_warehouse_stocks_wh_item"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class StockTransfer(Base):
+    """Inter-warehouse stock transfer orders with atomic movement execution."""
+
+    __tablename__ = "stock_transfers"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "transfer_number", name="uq_stock_transfers_tenant_num"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    transfer_number: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    from_warehouse_id: Mapped[int] = mapped_column(ForeignKey("warehouses.id"), nullable=False, index=True)
+    to_warehouse_id: Mapped[int] = mapped_column(ForeignKey("warehouses.id"), nullable=False, index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="COMPLETED", index=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class SupplierBill(Base):
+    """Vendor invoices & accounts payable with PO/GRN 3-way match telemetry."""
+
+    __tablename__ = "supplier_bills"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "bill_number", name="uq_supplier_bills_tenant_num"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    bill_number: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    vendor_invoice_ref: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), nullable=False, index=True)
+    po_id: Mapped[Optional[int]] = mapped_column(ForeignKey("purchase_orders.id"), nullable=True, index=True)
+    grn_id: Mapped[Optional[int]] = mapped_column(ForeignKey("goods_received_notes.id"), nullable=True, index=True)
+    issue_date: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    due_date: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    subtotal: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    tax_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    amount_paid: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    payment_method: Mapped[str] = mapped_column(String(32), nullable=False, default="BANK_TRANSFER")
+    payment_reference: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    match_status: Mapped[str] = mapped_column(String(32), nullable=False, default="DIRECT")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="POSTED", index=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class Customer(Base):
+    """B2B, wholesale, distributor, and retail customer accounts with credit limits."""
+
+    __tablename__ = "customers"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "customer_code", name="uq_customers_tenant_code"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    customer_code: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    customer_type: Mapped[str] = mapped_column(String(32), nullable=False, default="WHOLESALE")
+    contact_person: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    email: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    phone: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    address: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    tax_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    price_tier: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    credit_limit: Mapped[float] = mapped_column(Float, nullable=False, default=100000.0)
+    payment_terms_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class SalesQuotation(Base):
+    """Customer price quotations convertible directly into Sales Orders."""
+
+    __tablename__ = "sales_quotations"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "quote_number", name="uq_sales_quotations_tenant_num"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    quote_number: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    valid_until: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    subtotal: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    discount_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    tax_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="DRAFT", index=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    converted_order_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    lines: Mapped[list["SalesQuotationLine"]] = relationship(
+        back_populates="quotation", cascade="all, delete-orphan"
+    )
+
+
+class SalesQuotationLine(Base):
+    """Line items within a customer sales quotation."""
+
+    __tablename__ = "sales_quotation_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    quotation_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_quotations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+
+    quotation: Mapped["SalesQuotation"] = relationship(back_populates="lines")
+
+
+class SalesOrder(Base):
+    """B2B/Wholesale sales orders with fulfillment stock dispatch and invoicing."""
+
+    __tablename__ = "sales_orders"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "order_number", name="uq_sales_orders_tenant_num"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    order_number: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    quotation_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sales_quotations.id"), nullable=True)
+    warehouse_id: Mapped[Optional[int]] = mapped_column(ForeignKey("warehouses.id"), nullable=True)
+    delivery_date: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    shipping_address: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    subtotal: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    discount_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    tax_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="DRAFT", index=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    lines: Mapped[list["SalesOrderLine"]] = relationship(
+        back_populates="order", cascade="all, delete-orphan"
+    )
+
+
+class SalesOrderLine(Base):
+    """Line items within a B2B/wholesale sales order."""
+
+    __tablename__ = "sales_order_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+
+    order: Mapped["SalesOrder"] = relationship(back_populates="lines")
+
+
+class SalesInvoice(Base):
+    """Commercial & tax sales invoices with accounts receivable payment tracking."""
+
+    __tablename__ = "sales_invoices"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "invoice_number", name="uq_sales_invoices_tenant_num"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    invoice_number: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    order_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sales_orders.id"), nullable=True, index=True)
+    issue_date: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    due_date: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    subtotal: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    discount_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    tax_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    amount_paid: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    payment_method: Mapped[str] = mapped_column(String(32), nullable=False, default="BANK_TRANSFER")
+    payment_reference: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="ISSUED", index=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    lines: Mapped[list["SalesInvoiceLine"]] = relationship(
+        back_populates="invoice", cascade="all, delete-orphan"
+    )
+
+
+class SalesInvoiceLine(Base):
+    """Line items billed on a commercial sales invoice."""
+
+    __tablename__ = "sales_invoice_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    invoice_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_invoices.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+
+    invoice: Mapped["SalesInvoice"] = relationship(back_populates="lines")
+
+
+class CustomerReturn(Base):
+    """Customer sales return & credit note headers with restock/scrap disposition."""
+
+    __tablename__ = "customer_returns"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "credit_note_number", name="uq_customer_returns_tenant_num"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    credit_note_number: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    invoice_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sales_invoices.id"), nullable=True, index=True)
+    pos_sale_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sales.id"), nullable=True)
+    disposition: Mapped[str] = mapped_column(String(32), nullable=False, default="RESTOCK")
+    total_refund: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    reason: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="DRAFT", index=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    lines: Mapped[list["CustomerReturnLine"]] = relationship(
+        back_populates="customer_return", cascade="all, delete-orphan"
+    )
+
+
+class CustomerReturnLine(Base):
+    """Line items within a customer return / credit note."""
+
+    __tablename__ = "customer_return_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default="tenant_demo")
+    customer_return_id: Mapped[int] = mapped_column(
+        ForeignKey("customer_returns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+
+    customer_return: Mapped["CustomerReturn"] = relationship(back_populates="lines")

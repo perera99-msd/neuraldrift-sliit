@@ -18,6 +18,15 @@ import { TraceEntry } from "@/types/erp";
 import { fetchAgentTraces } from "@/lib/api";
 import { FallbackWarningBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
 import { ModelRoutingPill } from "@/components/ModelRoutingPill";
+import { BotAvatar } from "@/components/agents/BotAvatar";
+import { getActorMeta } from "@/components/agents/botPersonas";
+
+function formatTraceActor(nodeId: string): string {
+  if (nodeId === "single_agent") return "Single Bot (single_agent)";
+  const meta = getActorMeta(nodeId);
+  if (meta.isHuman) return `${meta.name} (${nodeId})`;
+  return `${meta.name} (${nodeId})`;
+}
 
 const INTENT_STYLES: Record<string, string> = {
   event: "bg-sky-100 text-sky-900 ring-sky-200",
@@ -162,12 +171,12 @@ export function LiveTraceViewer({
             onChange={(e) => setSenderFilter(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
           >
-            <option value="ALL">All Senders</option>
-            <option value="pos_agent">pos_agent</option>
-            <option value="db_agent">db_agent</option>
-            <option value="help_agent">help_agent</option>
-            <option value="orchestrator">orchestrator</option>
-            <option value="single_agent">single_agent</option>
+            <option value="ALL">All Bots / Senders</option>
+            <option value="orchestrator">Nova — AI Team Lead (orchestrator)</option>
+            <option value="pos_agent">Pip — Cashier Bot (pos_agent)</option>
+            <option value="db_agent">Atlas — Stock &amp; Buying Bot (db_agent)</option>
+            <option value="help_agent">Sage — Support Bot (help_agent)</option>
+            <option value="single_agent">Single General Bot (single_agent)</option>
           </select>
           <select
             value={intentFilter}
@@ -261,8 +270,16 @@ export function LiveTraceViewer({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-xs font-bold text-indigo-800 ring-1 ring-indigo-200/70">
-                  {entry.sender} &rarr; {entry.receiver}
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50/80 px-2.5 py-1 text-xs font-bold text-indigo-950 ring-1 ring-indigo-200/70">
+                  {entry.sender !== "single_agent" && !getActorMeta(entry.sender).isHuman ? (
+                    <BotAvatar botId={entry.sender} size="xs" />
+                  ) : null}
+                  <span>{formatTraceActor(entry.sender)}</span>
+                  <span className="text-indigo-400">&rarr;</span>
+                  {entry.receiver !== "single_agent" && !getActorMeta(entry.receiver).isHuman ? (
+                    <BotAvatar botId={entry.receiver} size="xs" />
+                  ) : null}
+                  <span>{formatTraceActor(entry.receiver)}</span>
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase ring-1 ${

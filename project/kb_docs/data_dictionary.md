@@ -283,6 +283,147 @@ Employee leave requests with Manager/Admin approval workflow.
 - `created_at`: UTC creation timestamp.
 - `updated_at`: UTC last-update timestamp.
 
+## Table: warehouses
+
+Physical warehouse, sales floor, or storage branch locations.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `code`: unique warehouse code per tenant (e.g. `WH-MAIN`).
+- `name`: warehouse display name.
+- `address`, `contact_person`, `phone`: warehouse contact details.
+- `capacity`: nominal unit storage capacity.
+- `is_default`, `is_active`: operational flags.
+- `created_at`: UTC creation timestamp.
+
+## Table: warehouse_stocks
+
+Per-warehouse item stock balance allocation.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `warehouse_id`: foreign key to `warehouses.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`: allocated on-hand units in the warehouse.
+- `updated_at`: UTC last-update timestamp.
+
+## Table: stock_transfers
+
+Inter-warehouse stock transfer orders.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `transfer_number`: unique transfer document code.
+- `from_warehouse_id`, `to_warehouse_id`: foreign keys to `warehouses.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`: transferred quantity.
+- `status`: transfer status (`DRAFT`, `COMPLETED`, `CANCELLED`).
+- `notes`, `created_by`, `created_at`: audit metadata.
+
+## Table: supplier_bills
+
+Vendor invoices and accounts payable with 3-way PO/GRN matching.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `bill_number`: unique bill code per tenant.
+- `vendor_invoice_ref`: external supplier invoice reference.
+- `supplier_id`, `po_id`, `grn_id`: foreign keys to `suppliers`, `purchase_orders`, and `goods_received_notes`.
+- `issue_date`, `due_date`: billing dates.
+- `subtotal`, `tax_amount`, `total_amount`, `amount_paid`: payable amounts.
+- `payment_method`, `payment_reference`, `match_status`, `status`: settlement and 3-way match status.
+- `notes`, `created_by`, `created_at`: audit metadata.
+
+## Table: customers
+
+B2B, wholesale, distributor, and retail customer accounts.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `customer_code`: unique customer code per tenant.
+- `name`, `customer_type`, `contact_person`, `email`, `phone`, `address`, `tax_id`: CRM profile fields.
+- `price_tier`, `credit_limit`, `payment_terms_days`, `is_active`, `notes`, `created_at`: commercial terms.
+
+## Table: sales_quotations
+
+Customer price quotations convertible into sales orders.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `quote_number`: unique quotation number per tenant.
+- `customer_id`: foreign key to `customers.id`.
+- `valid_until`, `subtotal`, `discount_pct`, `tax_pct`, `total_amount`, `status`, `notes`, `converted_order_id`, `created_by`, `created_at`: quotation header fields.
+
+## Table: sales_quotation_lines
+
+Line items within a customer sales quotation.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `quotation_id`: foreign key to `sales_quotations.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`, `unit_price`: quoted line quantity and unit price.
+
+## Table: sales_orders
+
+B2B and wholesale sales orders with dispatch stock deduction.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `order_number`: unique order number per tenant.
+- `customer_id`, `quotation_id`, `warehouse_id`: foreign keys to `customers`, `sales_quotations`, and `warehouses`.
+- `delivery_date`, `shipping_address`, `subtotal`, `discount_pct`, `tax_pct`, `total_amount`, `status`, `notes`, `created_by`, `created_at`: order header fields.
+
+## Table: sales_order_lines
+
+Line items within a sales order.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `order_id`: foreign key to `sales_orders.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`, `unit_price`: ordered line quantity and unit price.
+
+## Table: sales_invoices
+
+Commercial and tax sales invoices with accounts receivable payment tracking.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `invoice_number`: unique invoice number per tenant.
+- `customer_id`, `order_id`: foreign keys to `customers` and `sales_orders`.
+- `issue_date`, `due_date`, `subtotal`, `discount_pct`, `tax_pct`, `total_amount`, `amount_paid`, `payment_method`, `payment_reference`, `status`, `notes`, `created_by`, `created_at`: invoice header fields.
+
+## Table: sales_invoice_lines
+
+Line items billed on a commercial sales invoice.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `invoice_id`: foreign key to `sales_invoices.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`, `unit_price`: billed line quantity and unit price.
+
+## Table: customer_returns
+
+Customer sales return and credit note headers.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `credit_note_number`: unique credit note number per tenant.
+- `customer_id`, `invoice_id`, `pos_sale_id`: foreign keys to `customers`, `sales_invoices`, and `sales`.
+- `disposition`, `total_refund`, `reason`, `status`, `notes`, `created_by`, `created_at`: return disposition (`RESTOCK` or `DAMAGED_SCRAP`) and credit note metadata.
+
+## Table: customer_return_lines
+
+Line items within a customer return / credit note.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `customer_return_id`: foreign key to `customer_returns.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`, `unit_price`: returned line quantity and unit price.
+
 ## Relationship Summary
 
 - `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.
@@ -297,7 +438,7 @@ Employee leave requests with Manager/Admin approval workflow.
 |:--|:--|
 | `employees.role` | `Cashier`, `Storekeeper`, `Purchasing_Officer`, `Manager`, `Admin` |
 | `purchase_orders.status` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PARTIALLY_RECEIVED`, `RECEIVED`, `CLOSED`, `CANCELLED` |
-| `stock_movements.movement_type` | `SALE`, `GRN`, `ADJUSTMENT`, `RETURN` |
+| `stock_movements.movement_type` | `SALE`, `GRN`, `ADJUSTMENT`, `RETURN`, `TRANSFER` |
 | `agent_cases.status` | `ACTIVE`, `PENDING_HUMAN`, `COMPLETED`, `FAILED` |
 | `approvals.status` | `PENDING`, `APPROVED`, `REJECTED` |
 

@@ -141,7 +141,7 @@ const PO_STATUS_BADGE: Record<string, string> = {
   DRAFT: "bg-slate-100 text-slate-700 ring-slate-200",
   PENDING_APPROVAL: "bg-amber-50 text-amber-800 ring-amber-200",
   APPROVED: "bg-emerald-50 text-emerald-800 ring-emerald-200",
-  PARTIALLY_RECEIVED: "bg-sky-50 text-sky-800 ring-sky-200",
+  PARTIALLY_RECEIVED: "bg-indigo-50 text-indigo-700 ring-indigo-200",
   RECEIVED: "bg-indigo-50 text-indigo-800 ring-indigo-200",
   CLOSED: "bg-slate-200 text-slate-800 ring-slate-300",
   CANCELLED: "bg-rose-50 text-rose-700 ring-rose-200",
@@ -161,12 +161,12 @@ const PO_STATUS_LABEL: Record<string, string> = {
 const STATUS_FILTERS = ["ALL", "DRAFT", "PENDING_APPROVAL", "APPROVED", "PARTIALLY_RECEIVED", "RECEIVED", "CLOSED", "CANCELLED"];
 
 const SUPPLIER_GRADS = [
-  "from-indigo-600 to-violet-500",
-  "from-emerald-600 to-teal-500",
-  "from-sky-600 to-blue-500",
-  "from-amber-500 to-orange-500",
-  "from-violet-600 to-fuchsia-500",
-  "from-rose-500 to-pink-500",
+  "from-indigo-600 to-indigo-500",
+  "from-slate-800 to-slate-700",
+  "from-indigo-500 to-cyan-500",
+  "from-slate-700 to-indigo-600",
+  "from-indigo-700 to-indigo-500",
+  "from-slate-900 to-indigo-800",
 ];
 
 const u = (id: string) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=1400&q=60`;
@@ -271,7 +271,7 @@ function Modal({
   tone?: "indigo" | "rose";
 }) {
   const w = size === "lg" ? "max-w-lg" : size === "sm" ? "max-w-sm" : "max-w-md";
-  const head = tone === "rose" ? "from-rose-600 to-pink-500" : "from-indigo-600 to-violet-500";
+  const head = tone === "rose" ? "from-rose-600 to-rose-500" : "from-indigo-600 to-indigo-500";
   return (
     <motion.div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm"
@@ -1345,7 +1345,7 @@ export function PurchaseOrderWorkspace({
             exit={{ opacity: 0, height: 0 }}
             className="overflow-hidden"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 to-orange-50 px-4 py-3 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/80 px-4 py-3 shadow-sm">
               <div className="flex items-center gap-3 text-xs text-amber-950">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600">
                   <AlertTriangle className="h-5 w-5" />
@@ -1386,31 +1386,31 @@ export function PurchaseOrderWorkspace({
         transition={{ duration: 0.45, ease }}
         className="relative z-20 rounded-2xl border border-slate-200 bg-white shadow-sm"
       >
-        <div className="relative overflow-hidden rounded-t-2xl bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 px-6 py-5 text-white">
+        <div className="relative overflow-hidden rounded-t-2xl bg-gradient-to-br from-slate-900 via-indigo-950 to-indigo-900 px-6 py-5 text-white">
           {bannerImg < BANNER_IMAGES.length ? (
             <img
               src={BANNER_IMAGES[bannerImg]}
               alt=""
               aria-hidden
               onError={() => setBannerImg((i) => i + 1)}
-              className="absolute inset-0 h-full w-full object-cover opacity-25 mix-blend-luminosity"
+              className="absolute inset-0 h-full w-full object-cover opacity-20 mix-blend-luminosity"
             />
           ) : null}
-          <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-orange-700/60 via-orange-600/20 to-transparent" />
+          <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-indigo-950/75 via-indigo-900/35 to-transparent" />
           <motion.div
             aria-hidden
-            className="absolute -right-10 -top-16 h-56 w-56 rounded-full bg-yellow-200/30 blur-3xl"
+            className="absolute -right-10 -top-16 h-56 w-56 rounded-full bg-cyan-400/15 blur-3xl"
             animate={reduce ? undefined : { opacity: [0.5, 0.9, 0.5] }}
             transition={{ duration: 7, repeat: Infinity }}
           />
           <div className="relative flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 ring-1 ring-white/30 backdrop-blur">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25 backdrop-blur">
                 <Truck className="h-6 w-6" />
               </span>
               <div>
                 <h2 className="text-lg font-bold tracking-tight">Purchase orders</h2>
-                <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-orange-50">
+                <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-indigo-100/90">
                   Order stock from your suppliers in three easy steps: choose a supplier, add items, then save.
                 </p>
               </div>
@@ -1421,9 +1421,9 @@ export function PurchaseOrderWorkspace({
                 { label: "Suppliers", value: suppliers.length },
                 { label: "Categories", value: categories.length },
               ].map((s) => (
-                <div key={s.label} className="min-w-[78px] rounded-xl bg-white/20 px-3.5 py-2 text-center ring-1 ring-white/30 backdrop-blur">
+                <div key={s.label} className="min-w-[78px] rounded-xl bg-white/12 px-3.5 py-2 text-center ring-1 ring-white/20 backdrop-blur">
                   <div className="text-xl font-bold tabular-nums leading-none">{s.value}</div>
-                  <div className="mt-1 text-[11px] text-orange-50">{s.label}</div>
+                  <div className="mt-1 text-[11px] text-indigo-100/90">{s.label}</div>
                 </div>
               ))}
             </div>
@@ -1570,7 +1570,7 @@ export function PurchaseOrderWorkspace({
                     exit={{ opacity: 0, height: 0 }}
                     className="overflow-hidden"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
                       <div className="flex items-center gap-3">
                         <svg viewBox="0 0 24 24" className="h-9 w-9 shrink-0" fill="none" aria-hidden>
                           <circle cx="12" cy="12" r="11" fill="#10B981" />
@@ -2551,7 +2551,7 @@ export function PurchaseOrderWorkspace({
                         <div className="truncate text-sm font-bold text-slate-900">{sup.name}</div>
                         <div className="truncate text-xs text-slate-500">{sup.contact_person || "No contact person"}</div>
                       </div>
-                      <span className="shrink-0 rounded-full bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 ring-1 ring-sky-100">
+                      <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-100">
                         {sup.avg_lead_time_days} day(s)
                       </span>
                     </div>

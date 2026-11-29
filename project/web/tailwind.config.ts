@@ -10,6 +10,7 @@ const config: Config = {
     extend: {
       colors: {
         canvas: "#F8FAFC",
+        surface: "#FFFFFF",
         rail: {
           DEFAULT: "#0F172A",
           soft: "#1E293B",
@@ -18,6 +19,13 @@ const config: Config = {
           DEFAULT: "#4F46E5",
           dark: "#4338CA",
           soft: "#EEF2FF",
+          accent: "#06B6D4",
+          accentSoft: "#ECFEFF",
+        },
+        ink: {
+          DEFAULT: "#0F172A",
+          muted: "#475569",
+          subtle: "#94A3B8",
         },
         line: "#E2E8F0",
       },

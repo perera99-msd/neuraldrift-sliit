@@ -294,7 +294,27 @@ async def list_stock_movements(
     if movement_type is not None:
         stmt = stmt.where(StockMovement.movement_type == movement_type)
     stmt = stmt.order_by(StockMovement.id.desc()).offset(offset).limit(limit)
-    return list((await db.execute(stmt)).scalars().all())
+    rows = list((await db.execute(stmt)).scalars().all())
+    if not rows:
+        return []
+    item_ids = {r.item_id for r in rows}
+    actor_ids = {r.actor_id for r in rows}
+    items_map = {
+        it.id: (it.sku, it.name)
+        for it in (await db.execute(select(Item).where(Item.id.in_(item_ids)))).scalars().all()
+    }
+    actors_map = {
+        emp.id: emp.username
+        for emp in (await db.execute(select(Employee).where(Employee.id.in_(actor_ids)))).scalars().all()
+    }
+    out: list[StockMovementResponse] = []
+    for r in rows:
+        dto = StockMovementResponse.model_validate(r)
+        if r.item_id in items_map:
+            dto.sku, dto.item_name = items_map[r.item_id]
+        dto.actor_username = actors_map.get(r.actor_id)
+        out.append(dto)
+    return out
 
 
 @router.post(

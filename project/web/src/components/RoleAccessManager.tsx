@@ -1,13 +1,8 @@
 "use client";
 
 /**
- * Zentio ERP - Role & Access Manager (redesign, light theme)
- *
- * npm i framer-motion
- *
- * Same props, API calls and permission rules as before. Visual redesign only,
- * plus a task search box and an "unsaved changes" hint in the role editor.
- * The banner photo is from Unsplash with a gradient fallback.
+ * Zentio ERP — Role & Access Manager
+ * Clean, airy SaaS design harmonized with the Sidebar Indigo / Slate / Cyan palette.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -54,6 +49,7 @@ import {
 interface RoleAccessManagerProps {
   token: string | null;
   isOnline: boolean;
+  isPlatformAdmin?: boolean;
   isOnboardingLocked?: boolean;
   currentUsername: string;
   currentRole: string;
@@ -61,26 +57,96 @@ interface RoleAccessManagerProps {
   onPermissionsChanged?: () => Promise<void> | void;
 }
 
+const RECOMMENDED_ROLE_PRESETS: Record<Role, string[]> = {
+  Cashier: [
+    "dashboard:view",
+    "pos:checkout",
+    "pos:void_sale",
+    "pos:view_sales",
+    "sales:view",
+    "sales:manage_customers",
+    "sales:manage_quotations",
+    "agents:use_sage",
+  ],
+  Storekeeper: [
+    "dashboard:view",
+    "inventory:view",
+    "inventory:grn_receive",
+    "inventory:returns",
+    "inventory:manage_warehouses",
+    "stickers:print",
+    "po:view",
+    "agents:hub_view",
+    "agents:use_atlas",
+    "agents:use_sage",
+  ],
+  Purchasing_Officer: [
+    "dashboard:view",
+    "pos:view_sales",
+    "inventory:view",
+    "inventory:view_cost",
+    "inventory:returns",
+    "inventory:manage_warehouses",
+    "inventory:manage_categories",
+    "reports:view",
+    "po:view",
+    "po:create",
+    "po:approve",
+    "purchasing:manage_suppliers",
+    "purchasing:manage_bills",
+    "agents:hub_view",
+    "agents:use_nova",
+    "agents:use_atlas",
+    "agents:use_sage",
+  ],
+  Manager: [
+    "dashboard:view",
+    "pos:checkout",
+    "pos:void_sale",
+    "pos:view_sales",
+    "pos:agent",
+    "inventory:view",
+    "inventory:view_cost",
+    "inventory:grn_receive",
+    "inventory:adjust_stock",
+    "inventory:edit_items",
+    "inventory:returns",
+    "inventory:manage_warehouses",
+    "inventory:manage_categories",
+    "stickers:print",
+    "reports:view",
+    "po:view",
+    "po:create",
+    "po:approve",
+    "purchasing:manage_suppliers",
+    "purchasing:manage_bills",
+    "sales:view",
+    "sales:manage_customers",
+    "sales:manage_quotations",
+    "sales:manage_orders",
+    "sales:manage_invoices",
+    "sales:manage_returns",
+    "hr:view_employees",
+    "hr:write_employees",
+    "hr:view_salary",
+    "hr:manage_attendance",
+    "hr:approve_leave",
+    "agents:hub_view",
+    "agents:use_nova",
+    "agents:use_pip",
+    "agents:use_atlas",
+    "agents:use_sage",
+  ],
+  Admin: [],
+};
+
 const BASE_ROLES: Role[] = ["Cashier", "Storekeeper", "Purchasing_Officer", "Manager", "Admin"];
-
-const ROLE_GRADS = [
-  "from-indigo-600 to-violet-500",
-  "from-emerald-600 to-teal-500",
-  "from-sky-600 to-blue-500",
-  "from-amber-500 to-orange-500",
-  "from-violet-600 to-fuchsia-500",
-  "from-rose-500 to-pink-500",
-];
-
-const u = (id: string) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=1400&q=60`;
-const BANNER_IMAGES = [u("photo-1522071820081-009f0129c71c"), u("photo-1556761175-5973dc0f32e7")];
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
 const inputCls =
-  "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 disabled:bg-slate-50 disabled:text-slate-500";
+  "w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/10 disabled:bg-slate-50 disabled:text-slate-500";
 
-// ── small pieces ─────────────────────────────────────────────────────────────
 function CountUp({ to, reduce }: { to: number; reduce: boolean | null }) {
   const [v, setV] = useState(reduce ? to : 0);
   useEffect(() => {
@@ -88,7 +154,7 @@ function CountUp({ to, reduce }: { to: number; reduce: boolean | null }) {
       setV(to);
       return;
     }
-    const c = animate(v, to, { duration: 0.7, ease: "easeOut", onUpdate: (n) => setV(Math.round(n)) });
+    const c = animate(v, to, { duration: 0.6, ease: "easeOut", onUpdate: (n) => setV(Math.round(n)) });
     return () => c.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [to, reduce]);
@@ -98,8 +164,8 @@ function CountUp({ to, reduce }: { to: number; reduce: boolean | null }) {
 function Banner({ tone, children }: { tone: "error" | "ok"; children: React.ReactNode }) {
   const cls =
     tone === "error"
-      ? "border-rose-200 bg-rose-50 text-rose-700"
-      : "border-emerald-200 bg-emerald-50 text-emerald-800";
+      ? "border-rose-200 bg-rose-50/90 text-rose-800"
+      : "border-emerald-200 bg-emerald-50/90 text-emerald-800";
   return (
     <motion.div
       initial={{ opacity: 0, height: 0 }}
@@ -108,8 +174,12 @@ function Banner({ tone, children }: { tone: "error" | "ok"; children: React.Reac
       className="overflow-hidden"
     >
       <div className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs font-semibold ${cls}`}>
-        {tone === "error" ? <AlertTriangle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
-        {children}
+        {tone === "error" ? (
+          <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+        ) : (
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+        )}
+        <span>{children}</span>
       </div>
     </motion.div>
   );
@@ -118,8 +188,8 @@ function Banner({ tone, children }: { tone: "error" | "ok"; children: React.Reac
 function Checkbox({ checked, disabled }: { checked: boolean; disabled?: boolean }) {
   return (
     <span
-      className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border transition peer-focus-visible:ring-4 peer-focus-visible:ring-indigo-500/25 ${
-        checked ? "border-indigo-600 bg-indigo-600" : "border-slate-300 bg-white"
+      className={`mt-0.5 flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-md border transition peer-focus-visible:ring-4 peer-focus-visible:ring-indigo-500/20 ${
+        checked ? "border-[#4F46E5] bg-[#4F46E5]" : "border-slate-300 bg-white"
       } ${disabled ? "opacity-60" : ""}`}
     >
       <AnimatePresence initial={false}>
@@ -141,6 +211,7 @@ function Checkbox({ checked, disabled }: { checked: boolean; disabled?: boolean 
 
 function Modal({
   title,
+  subtitle,
   icon: Icon,
   onClose,
   onSubmit,
@@ -149,6 +220,7 @@ function Modal({
   wide,
 }: {
   title: string;
+  subtitle?: string;
   icon: React.ComponentType<{ className?: string }>;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -158,7 +230,7 @@ function Modal({
 }) {
   return (
     <motion.div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -168,28 +240,35 @@ function Modal({
     >
       <motion.form
         onSubmit={onSubmit}
-        initial={{ opacity: 0, y: 24, scale: 0.97 }}
+        initial={{ opacity: 0, y: 16, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 12, scale: 0.98 }}
-        transition={{ type: "spring", stiffness: 380, damping: 32 }}
-        className={`flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ${wide ? "max-w-xl" : "max-w-md"}`}
+        exit={{ opacity: 0, y: 10, scale: 0.98 }}
+        transition={{ type: "spring", stiffness: 420, damping: 34 }}
+        className={`flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] ${
+          wide ? "max-w-xl" : "max-w-md"
+        }`}
       >
-        <div className="relative overflow-hidden bg-gradient-to-r from-indigo-600 to-violet-500 px-5 py-4 text-white">
-          <div aria-hidden className="absolute -right-6 -top-10 h-28 w-28 rounded-full bg-white/15" />
-          <div className="relative flex items-center justify-between">
-            <div className="flex items-center gap-2.5 text-sm font-semibold">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/20">
-                <Icon className="h-4 w-4" />
-              </span>
-              {title}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#4F46E5] ring-1 ring-inset ring-indigo-500/15">
+              <Icon className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="truncate text-[14.5px] font-semibold tracking-tight text-slate-900">{title}</h3>
+              {subtitle ? <p className="truncate text-[11.5px] text-slate-500">{subtitle}</p> : null}
             </div>
-            <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 hover:bg-white/20">
-              <X className="h-4 w-4" />
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
         <div className="space-y-3.5 overflow-y-auto p-5">{children}</div>
-        <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">{footer}</div>
+        <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3">{footer}</div>
       </motion.form>
     </motion.div>
   );
@@ -199,10 +278,10 @@ const Label = ({ children }: { children: React.ReactNode }) => (
   <label className="mb-1.5 block text-xs font-semibold text-slate-600">{children}</label>
 );
 
-// ── component ────────────────────────────────────────────────────────────────
 export function RoleAccessManager({
   token,
   isOnline,
+  isPlatformAdmin = false,
   isOnboardingLocked = false,
   currentUsername,
   currentRole,
@@ -210,7 +289,15 @@ export function RoleAccessManager({
   onPermissionsChanged,
 }: RoleAccessManagerProps) {
   const reduce = useReducedMotion();
-  const [subTab, setSubTab] = useState<"roles" | "users">("roles");
+  const [subTab, setSubTab] = useState<"roles" | "users">(() =>
+    isPlatformAdmin ? "roles" : "users"
+  );
+
+  useEffect(() => {
+    if (!isPlatformAdmin && subTab === "roles") {
+      setSubTab("users");
+    }
+  }, [isPlatformAdmin, subTab]);
   const [tasks, setTasks] = useState<TaskCatalogItem[]>([]);
   const [roles, setRoles] = useState<RoleDefinitionRecord[]>([]);
   const [users, setUsers] = useState<EmployeeAccount[]>([]);
@@ -218,7 +305,6 @@ export function RoleAccessManager({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [bannerImg, setBannerImg] = useState(0);
 
   // Role selection & editing
   const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
@@ -238,6 +324,7 @@ export function RoleAccessManager({
   const [userSearch, setUserSearch] = useState("");
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState<EmployeeAccount | null>(null);
+  const [uFullName, setUFullName] = useState("");
   const [uUsername, setUUsername] = useState("");
   const [uEmail, setUEmail] = useState("");
   const [uContact, setUContact] = useState("");
@@ -246,7 +333,9 @@ export function RoleAccessManager({
   const [savingUser, setSavingUser] = useState(false);
 
   const canManageRoles =
-    !isOnboardingLocked && (permissions.length === 0 || permissions.includes("rbac:manage_roles"));
+    isPlatformAdmin &&
+    !isOnboardingLocked &&
+    (permissions.length === 0 || permissions.includes("rbac:manage_roles"));
   const canManageUsers =
     !isOnboardingLocked && (permissions.length === 0 || permissions.includes("rbac:manage_users"));
 
@@ -296,11 +385,6 @@ export function RoleAccessManager({
     () => roles.find((r) => r.id === selectedRoleId) || null,
     [roles, selectedRoleId]
   );
-
-  const roleGrad = (id: number) => {
-    const idx = roles.findIndex((r) => r.id === id);
-    return ROLE_GRADS[(idx < 0 ? 0 : idx) % ROLE_GRADS.length];
-  };
 
   const handleSelectRole = (role: RoleDefinitionRecord) => {
     setSelectedRoleId(role.id);
@@ -354,7 +438,7 @@ export function RoleAccessManager({
     }
     setRoles((prev) => prev.map((r) => (r.id === res.role!.id ? res.role! : r)));
     setEditingTasks(res.role.tasks_json);
-    setNotice(`Saved ${res.role.tasks_json.length} task(s) for role '${res.role.name}'.`);
+    setNotice(`Saved ${res.role.tasks_json.length} task(s) for '${res.role.name}'.`);
     await onPermissionsChanged?.();
   };
 
@@ -401,11 +485,11 @@ export function RoleAccessManager({
 
   const openCreateUser = () => {
     setEditingUser(null);
+    setUFullName("");
     setUUsername("");
     setUEmail("");
     setUContact("");
     setUPassword("");
-    // Default to first role whose base seat bucket is not full
     const firstAvailable = roles.find((r) => {
       const q = seatQuotas?.role_quotas?.[r.base_role];
       return !q || q.unlimited || !q.at_limit;
@@ -417,6 +501,7 @@ export function RoleAccessManager({
 
   const openEditUser = (usr: EmployeeAccount) => {
     setEditingUser(usr);
+    setUFullName(usr.full_name || "");
     setUUsername(usr.username);
     setUEmail(usr.email || "");
     setUContact(usr.masked_contact || "");
@@ -429,12 +514,22 @@ export function RoleAccessManager({
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
+
+    const cleanUsername = uUsername.trim();
+    const cleanFullName = uFullName.trim();
+    if (cleanUsername.length < 2) {
+      setError("Username must be at least 2 characters.");
+      return;
+    }
+
     setSavingUser(true);
     setError("");
     setNotice("");
 
     if (editingUser) {
       const res = await updateRbacUser(token, editingUser.id, {
+        username: cleanUsername,
+        full_name: cleanFullName,
         email: uEmail.trim(),
         masked_contact: uContact.trim(),
         ...(uPassword.trim() ? { password: uPassword.trim() } : {}),
@@ -445,14 +540,29 @@ export function RoleAccessManager({
         setError(res.errorMessage || "Failed to update user.");
         return;
       }
+
+      const expectedFull = cleanFullName || null;
+      const actualFull = (res.user.full_name || "").trim() || null;
+      if (res.user.username !== cleanUsername || actualFull !== expectedFull) {
+        setShowUserModal(false);
+        setError(
+          "Your running backend API ignored the username / full name fields. Please restart the backend server to apply the updated API routes, then retry."
+        );
+        await loadAll();
+        return;
+      }
+
       setUsers((prev) => prev.map((x) => (x.id === res.user!.id ? res.user! : x)));
       setShowUserModal(false);
-      setNotice(`Updated user '${res.user.username}' (Role: ${res.user.assigned_role}).`);
+      setNotice(
+        `Updated '${res.user.full_name || res.user.username}' (@${res.user.username} · ${res.user.assigned_role}).`
+      );
       await loadAll();
       await onPermissionsChanged?.();
     } else {
       const res = await createRbacUser(token, {
-        username: uUsername.trim(),
+        username: cleanUsername,
+        ...(cleanFullName ? { full_name: cleanFullName } : {}),
         password: uPassword,
         email: uEmail.trim(),
         masked_contact: uContact.trim(),
@@ -465,7 +575,7 @@ export function RoleAccessManager({
       }
       setUsers((prev) => [...prev, res.user!]);
       setShowUserModal(false);
-      setNotice(`Created user '${res.user.username}' with role '${res.user.assigned_role}'.`);
+      setNotice(`Created '${res.user.full_name || res.user.username}' (@${res.user.username}).`);
       await loadAll();
     }
   };
@@ -479,14 +589,16 @@ export function RoleAccessManager({
       return;
     }
     setUsers((prev) => prev.map((x) => (x.id === res.user!.id ? res.user! : x)));
-    setNotice(`Assigned '${roleName}' to '${user.username}'.`);
+    setNotice(`Assigned '${roleName}' to '${user.full_name || user.username}'.`);
     await loadAll();
     await onPermissionsChanged?.();
   };
 
   const handleDeleteUser = async (user: EmployeeAccount) => {
     if (!token) return;
-    if (!window.confirm(`Delete user '${user.username}'? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete user '${user.full_name || user.username}' (@${user.username})? This cannot be undone.`)) {
+      return;
+    }
     setError("");
     const res = await deleteRbacUser(token, user.id);
     if (!res.ok) {
@@ -494,7 +606,7 @@ export function RoleAccessManager({
       return;
     }
     setUsers((prev) => prev.filter((x) => x.id !== user.id));
-    setNotice(`Deleted user '${user.username}'.`);
+    setNotice(`Deleted user '${user.full_name || user.username}'.`);
     await loadAll();
   };
 
@@ -503,6 +615,7 @@ export function RoleAccessManager({
     if (!q) return users;
     return users.filter(
       (x) =>
+        (x.full_name || "").toLowerCase().includes(q) ||
         x.username.toLowerCase().includes(q) ||
         (x.email || "").toLowerCase().includes(q) ||
         (x.assigned_role || x.role).toLowerCase().includes(q)
@@ -513,25 +626,20 @@ export function RoleAccessManager({
   const selectedInCatalog = tasks.filter((t) => editingTasks.includes(t.key)).length;
   const coverage = tasks.length ? Math.round((selectedInCatalog / tasks.length) * 100) : 0;
 
-  // ── offline / signed-out state ──
   if (!isOnline || !token) {
     return (
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col items-center rounded-2xl border border-amber-200 bg-gradient-to-b from-amber-50 to-white p-10 text-center"
+        className="flex flex-col items-center rounded-2xl border border-amber-200 bg-amber-50/60 p-10 text-center"
       >
-        <motion.span
-          animate={reduce ? undefined : { y: [0, -6, 0] }}
-          transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 ring-1 ring-amber-200"
-        >
-          <Lock className="h-6 w-6" />
-        </motion.span>
-        <div className="mt-4 text-base font-bold text-amber-900">Live FastAPI connection required</div>
-        <p className="mt-1.5 max-w-md text-sm leading-relaxed text-amber-800/90">
-          Role-based action management and user accounts are saved directly to the database. Sign in with a live
-          backend connection to use this page.
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 ring-1 ring-amber-200">
+          <Lock className="h-5 w-5" />
+        </span>
+        <div className="mt-4 text-base font-semibold text-slate-900">Live FastAPI connection required</div>
+        <p className="mt-1.5 max-w-md text-sm leading-relaxed text-slate-600">
+          Role permissions and workspace accounts sync directly with the database. Sign in with a live backend
+          connection to manage access.
         </p>
       </motion.div>
     );
@@ -539,66 +647,78 @@ export function RoleAccessManager({
 
   return (
     <div className="space-y-4">
-      {/* ───────── HEADER ───────── */}
+      {/* ───────── CLEAN MINIMAL SAAS HEADER ───────── */}
       <motion.div
-        initial={reduce ? false : { opacity: 0, y: 14 }}
+        initial={reduce ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.45, ease }}
-        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+        transition={{ duration: 0.35, ease }}
+        className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
       >
-        <div className="relative overflow-hidden bg-gradient-to-br from-indigo-700 via-violet-700 to-indigo-900 px-6 py-5 text-white">
-          {bannerImg < BANNER_IMAGES.length ? (
-            <img
-              src={BANNER_IMAGES[bannerImg]}
-              alt=""
-              aria-hidden
-              onError={() => setBannerImg((i) => i + 1)}
-              className="absolute inset-0 h-full w-full object-cover opacity-20 mix-blend-luminosity"
-            />
-          ) : null}
-          <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-indigo-950/80 via-indigo-900/40 to-transparent" />
-          <motion.div
-            aria-hidden
-            className="absolute -right-10 -top-16 h-56 w-56 rounded-full bg-fuchsia-400/25 blur-3xl"
-            animate={reduce ? undefined : { opacity: [0.5, 0.9, 0.5] }}
-            transition={{ duration: 7, repeat: Infinity }}
-          />
-          <div className="relative flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25 backdrop-blur">
-                <ShieldCheck className="h-6 w-6" />
-              </span>
-              <div>
-                <h2 className="text-lg font-bold tracking-tight">Role and access management</h2>
-                <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-indigo-100/90">
-                  Create roles, choose what each role can do (enforced in the API and the UI), and manage user accounts.
-                </p>
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#4F46E5] ring-1 ring-inset ring-indigo-500/15">
+              <ShieldCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900">
+                Role & Access
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Manage staff roles, granular permissions, and workspace accounts.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { label: "Roles", value: roles.length },
+              { label: "Custom", value: customCount },
+              { label: "Users", value: users.length },
+            ].map((s) => (
+              <div
+                key={s.label}
+                className="flex items-baseline gap-1.5 rounded-xl border border-slate-200/75 bg-gradient-to-br from-white via-indigo-50/35 to-cyan-50/35 px-3 py-1.5"
+              >
+                <span className="text-sm font-bold tabular-nums text-slate-900">
+                  <CountUp to={s.value} reduce={reduce} />
+                </span>
+                <span className="text-[11px] font-medium text-slate-500">{s.label}</span>
               </div>
-            </div>
-            <div className="flex gap-2.5">
-              {[
-                { label: "Roles", value: roles.length },
-                { label: "Custom", value: customCount },
-                { label: "Users", value: users.length },
-              ].map((s) => (
-                <div key={s.label} className="min-w-[72px] rounded-xl bg-white/12 px-3.5 py-2 text-center ring-1 ring-white/20 backdrop-blur">
-                  <div className="text-xl font-bold tabular-nums leading-none">
-                    <CountUp to={s.value} reduce={reduce} />
-                  </div>
-                  <div className="mt-1 text-[11px] text-indigo-100/90">{s.label}</div>
-                </div>
-              ))}
-            </div>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+              title="Refresh"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="relative inline-flex flex-wrap rounded-xl bg-slate-100 p-1" role="tablist">
+        {/* 2-Part Role & Access Navigation Strip (Part 1 = Main Zentio Entity Admin Only; Part 2 = All Entity Admins) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-2.5">
+          <div className="inline-flex flex-wrap items-center gap-1" role="tablist">
             {(
               [
-                { id: "roles", label: `Roles & Permissions (${roles.length})`, icon: Shield },
-                { id: "users", label: `Employees & Seat Quotas (${users.length})`, icon: Users },
-              ] as const
+                ...(isPlatformAdmin
+                  ? [
+                      {
+                        id: "roles" as const,
+                        label: `Part 1 · Roles & Permissions (${roles.length})`,
+                        icon: Shield,
+                      },
+                    ]
+                  : []),
+                {
+                  id: "users" as const,
+                  label: `${isPlatformAdmin ? "Part 2 · " : ""}Team & Seat Quotas (${users.length})`,
+                  icon: Users,
+                },
+              ]
             ).map((t) => {
               const active = subTab === t.id;
               return (
@@ -608,61 +728,66 @@ export function RoleAccessManager({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSubTab(t.id)}
-                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                    active ? "text-indigo-700" : "text-slate-600 hover:text-slate-900"
+                  className={`relative inline-flex h-8 items-center gap-2 rounded-xl px-3 text-[13px] transition-colors ${
+                    active
+                      ? "font-semibold text-slate-900"
+                      : "font-medium text-slate-500 hover:bg-slate-100/70 hover:text-slate-900"
                   }`}
                 >
                   {active ? (
                     <motion.span
                       layoutId="rbac-tab"
-                      className="absolute inset-0 rounded-lg bg-white shadow-sm ring-1 ring-slate-200"
-                      transition={{ type: "spring", stiffness: 450, damping: 36 }}
+                      className="absolute inset-0 rounded-xl bg-[#EEF2FF]/90 ring-1 ring-inset ring-indigo-500/10"
+                      transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 460, damping: 36 }}
                     />
                   ) : null}
-                  <t.icon className="relative h-3.5 w-3.5" />
+                  <t.icon className={`relative h-3.5 w-3.5 ${active ? "text-[#4F46E5]" : "text-slate-400"}`} />
                   <span className="relative">{t.label}</span>
                 </button>
               );
             })}
           </div>
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            disabled={loading}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
-            title="Refresh"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-          </button>
+          {!isPlatformAdmin ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-600">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#4F46E5]" />
+              Workspace Staff &amp; Role Assignment
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-[#4F46E5]">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Main Zentio Platform Admin · Full Role &amp; Permission Control
+            </span>
+          )}
         </div>
       </motion.div>
 
-      {/* banners */}
       <AnimatePresence initial={false}>
         {error && <Banner key="e" tone="error">{error}</Banner>}
         {notice && <Banner key="n" tone="ok">{notice}</Banner>}
       </AnimatePresence>
 
       <AnimatePresence mode="wait" initial={false}>
-        {/* ───────── ROLES TAB ───────── */}
+        {/* ───────── ROLES & PERMISSIONS TAB ───────── */}
         {subTab === "roles" && (
           <motion.div
             key="roles"
-            initial={reduce ? false : { opacity: 0, y: 10 }}
+            initial={reduce ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ duration: 0.22 }}
             className="grid grid-cols-1 gap-4 lg:grid-cols-12"
           >
-            {/* roles list */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900">Defined roles</h3>
+            {/* Left role rail */}
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:col-span-4">
+              <div className="mb-3 flex items-center justify-between px-1">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-slate-400">
+                  Defined Roles
+                </span>
                 {canManageRoles ? (
                   <button
                     type="button"
                     onClick={() => setShowNewRole(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-500 px-3 py-1.5 text-xs font-semibold text-white shadow-[0_8px_16px_-8px_rgba(79,70,229,0.8)] transition hover:from-indigo-700 hover:to-violet-600"
+                    className="inline-flex items-center gap-1 rounded-xl bg-[#4F46E5] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#4338CA]"
                   >
                     <Plus className="h-3.5 w-3.5" /> New role
                   </button>
@@ -671,48 +796,63 @@ export function RoleAccessManager({
                     type="button"
                     disabled
                     title="Locked until Zentio Admin approves your business account."
-                    className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-500"
+                    className="inline-flex cursor-not-allowed items-center gap-1 rounded-xl bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-400"
                   >
-                    <Lock className="h-3.5 w-3.5" /> Locked
+                    <Lock className="h-3 w-3" /> Locked
                   </button>
                 ) : null}
               </div>
 
-              <div className="space-y-2">
-                {roles.map((r, i) => {
+              <div className="space-y-1">
+                {roles.map((r) => {
                   const active = r.id === selectedRoleId;
-                  const pct = tasks.length ? Math.min(100, Math.round((r.tasks_json.length / tasks.length) * 100)) : 0;
+                  const pct = tasks.length
+                    ? Math.min(100, Math.round((r.tasks_json.length / tasks.length) * 100))
+                    : 0;
                   return (
-                    <motion.div
+                    <div
                       key={r.id}
-                      initial={reduce ? false : { opacity: 0, x: -12 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: Math.min(i, 8) * 0.04, duration: 0.3, ease }}
                       onClick={() => handleSelectRole(r)}
-                      className={`group relative cursor-pointer rounded-xl border p-3 transition ${
-                        active ? "border-transparent" : "border-slate-200 bg-white hover:border-indigo-200 hover:shadow-md"
+                      className={`group relative cursor-pointer rounded-xl px-3 py-2.5 transition-colors ${
+                        active ? "" : "hover:bg-slate-50"
                       }`}
                     >
                       {active ? (
                         <motion.span
                           layoutId="rbac-role"
-                          className="absolute inset-0 rounded-xl border-2 border-indigo-500 bg-indigo-50/60"
-                          transition={{ type: "spring", stiffness: 450, damping: 38 }}
+                          className="absolute inset-0 rounded-xl bg-[#EEF2FF]/90 ring-1 ring-inset ring-indigo-500/15"
+                          transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 460, damping: 38 }}
                         />
                       ) : null}
-                      <div className="relative flex items-start gap-3">
-                        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-sm font-bold text-white shadow-sm ${ROLE_GRADS[i % ROLE_GRADS.length]}`}>
+                      <div className="relative flex items-start gap-2.5">
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors ${
+                            active
+                              ? "bg-[#4F46E5] text-white"
+                              : "bg-slate-100 text-slate-600 group-hover:bg-slate-200/70"
+                          }`}
+                        >
                           {r.name.charAt(0).toUpperCase()}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className="truncate text-sm font-bold text-slate-900">{r.name}</span>
-                              {r.is_system ? (
-                                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">System</span>
-                              ) : (
-                                <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">Custom</span>
-                              )}
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span
+                                className={`truncate text-[13px] ${
+                                  active ? "font-semibold text-slate-900" : "font-medium text-slate-800"
+                                }`}
+                              >
+                                {r.name}
+                              </span>
+                              <span
+                                className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9.5px] font-semibold ${
+                                  r.is_system
+                                    ? "bg-slate-100 text-slate-500"
+                                    : "bg-indigo-100/80 text-[#4F46E5]"
+                                }`}
+                              >
+                                {r.is_system ? "System" : "Custom"}
+                              </span>
                             </div>
                             {!r.is_system && canManageRoles && (
                               <button
@@ -729,59 +869,69 @@ export function RoleAccessManager({
                               </button>
                             )}
                           </div>
-                          <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-500">{r.description || "No description"}</p>
-                          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                            <motion.div
-                              className={`h-full rounded-full bg-gradient-to-r ${ROLE_GRADS[i % ROLE_GRADS.length]}`}
-                              initial={{ width: reduce ? `${pct}%` : 0 }}
-                              animate={{ width: `${pct}%` }}
-                              transition={{ duration: 0.7, ease: "easeOut" }}
-                            />
-                          </div>
-                          <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500">
-                            <span>{r.tasks_json.length} tasks</span>
-                            <span>{r.user_count} {r.user_count === 1 ? "user" : "users"}</span>
+                          <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">
+                            {r.description || "No description"}
+                          </p>
+                          <div className="mt-2 flex items-center gap-2">
+                            <div className="h-1 flex-1 overflow-hidden rounded-full bg-slate-200/70">
+                              <motion.div
+                                className="h-full rounded-full bg-gradient-to-r from-[#4F46E5] to-cyan-400"
+                                initial={{ width: reduce ? `${pct}%` : 0 }}
+                                animate={{ width: `${pct}%` }}
+                                transition={{ duration: 0.55, ease: "easeOut" }}
+                              />
+                            </div>
+                            <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-slate-400">
+                              {r.tasks_json.length} tasks · {r.user_count}u
+                            </span>
                           </div>
                         </div>
                       </div>
-                    </motion.div>
+                    </div>
                   );
                 })}
-                {roles.length === 0 && <div className="py-8 text-center text-xs text-slate-400">No roles yet</div>}
+                {roles.length === 0 && (
+                  <div className="py-8 text-center text-xs text-slate-400">No roles yet</div>
+                )}
               </div>
             </div>
 
-            {/* task matrix */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-8">
+            {/* Right permission matrix */}
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:col-span-8">
               {!selectedRole ? (
                 <div className="flex flex-col items-center py-14 text-center">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
                     <KeyRound className="h-5 w-5" />
                   </span>
-                  <p className="mt-3 text-sm font-medium text-slate-600">Select a role to choose its tasks.</p>
+                  <p className="mt-3 text-sm font-medium text-slate-600">
+                    Select a role to configure its tasks.
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
                     <div className="flex min-w-[240px] flex-1 items-start gap-3">
-                      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-base font-bold text-white shadow-sm ${roleGrad(selectedRole.id)}`}>
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-sm font-bold text-[#4F46E5] ring-1 ring-inset ring-indigo-500/15">
                         {selectedRole.name.charAt(0).toUpperCase()}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-bold text-slate-900">{selectedRole.name}</h3>
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
+                          <h3 className="text-[15px] font-semibold text-slate-900">
+                            {selectedRole.name}
+                          </h3>
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-600">
                             Base: {selectedRole.base_role}
                           </span>
                           <AnimatePresence>
                             {dirty && (
                               <motion.span
-                                initial={{ opacity: 0, scale: 0.8 }}
+                                initial={{ opacity: 0, scale: 0.85 }}
                                 animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0, scale: 0.8 }}
-                                className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200"
+                                exit={{ opacity: 0, scale: 0.85 }}
+                                className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200"
                               >
-                                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> Unsaved changes
+                                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                                Unsaved changes
                               </motion.span>
                             )}
                           </AnimatePresence>
@@ -802,59 +952,120 @@ export function RoleAccessManager({
                         onClick={() => void handleSaveRole()}
                         disabled={savingRole || !dirty}
                         whileTap={reduce ? undefined : { scale: 0.97 }}
-                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-500 px-4 py-2.5 text-xs font-bold text-white shadow-[0_10px_20px_-10px_rgba(79,70,229,0.85)] transition hover:from-indigo-700 hover:to-violet-600 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <Save className="h-3.5 w-3.5" />
-                        {savingRole ? "Saving…" : "Save assigned tasks"}
+                        {savingRole ? "Saving…" : "Save changes"}
                       </motion.button>
                     )}
                   </div>
 
-                  {/* coverage + search */}
                   <div className="flex flex-wrap items-center gap-4">
                     <div className="min-w-[200px] flex-1">
                       <div className="mb-1 flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-700">Access coverage</span>
-                        <span className="tabular-nums text-slate-500">
-                          {selectedInCatalog} of {tasks.length} tasks · {coverage}%
+                        <span className="font-medium text-slate-600">Access coverage</span>
+                        <span className="font-semibold tabular-nums text-slate-700">
+                          {selectedInCatalog}/{tasks.length} tasks · {coverage}%
                         </span>
                       </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
                         <motion.div
-                          className={`h-full rounded-full bg-gradient-to-r ${roleGrad(selectedRole.id)}`}
+                          className="h-full rounded-full bg-gradient-to-r from-[#4F46E5] to-cyan-400"
                           animate={{ width: `${coverage}%` }}
-                          transition={{ duration: 0.4, ease: "easeOut" }}
+                          transition={{ duration: 0.35, ease: "easeOut" }}
                         />
                       </div>
                     </div>
                     <div className="relative w-full sm:w-60">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                       <input
                         value={taskSearch}
                         onChange={(e) => setTaskSearch(e.target.value)}
-                        placeholder="Search tasks"
-                        className={`${inputCls} pl-9 py-2 text-xs`}
+                        placeholder="Filter permissions…"
+                        className={`${inputCls} pl-8.5 py-1.5 text-xs`}
                       />
                     </div>
                   </div>
 
+                  {/* Quick Manual Override Templates (Main Zentio Admin) */}
+                  {canManageRoles && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50/45 px-3.5 py-2.5 text-xs">
+                      <span className="font-semibold text-indigo-950">Quick Presets:</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const base = selectedRole.base_role;
+                          if (base === "Admin") {
+                            setEditingTasks(tasks.map((t) => t.key));
+                          } else {
+                            const validSet = new Set(tasks.map((t) => t.key));
+                            setEditingTasks(
+                              (RECOMMENDED_ROLE_PRESETS[base] || []).filter((k) => validSet.has(k))
+                            );
+                          }
+                        }}
+                        className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#4F46E5] transition hover:bg-indigo-50"
+                      >
+                        Reset to Recommended {selectedRole.base_role} Standard
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTasks((prev) =>
+                            Array.from(
+                              new Set([
+                                ...prev,
+                                "agents:hub_view",
+                                "agents:use_nova",
+                                "agents:use_pip",
+                                "agents:use_atlas",
+                                "agents:use_sage",
+                              ])
+                            )
+                          )
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        Grant All 4 AI Bots
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTasks((prev) => [
+                            ...prev.filter(
+                              (k) =>
+                                ![
+                                  "agents:hub_view",
+                                  "agents:use_nova",
+                                  "agents:use_pip",
+                                  "agents:use_atlas",
+                                  "pos:agent",
+                                ].includes(k)
+                            ),
+                            ...(prev.includes("agents:use_sage") ? [] : ["agents:use_sage"]),
+                          ])
+                        }
+                        className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-amber-100"
+                      >
+                        Sage Support Bot Only
+                      </button>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {groupedTasks.map(([groupName, groupItems], gi) => {
+                    {groupedTasks.map(([groupName, groupItems]) => {
                       const keys = groupItems.map((t) => t.key);
                       const allSelected = groupItems.every((t) => editingTasks.includes(t.key));
                       const selCount = groupItems.filter((t) => editingTasks.includes(t.key)).length;
                       return (
-                        <motion.div
+                        <div
                           key={groupName}
-                          initial={reduce ? false : { opacity: 0, y: 12 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: Math.min(gi, 6) * 0.04, duration: 0.3, ease }}
-                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                          className="rounded-xl border border-slate-200/75 bg-slate-50/50 p-3"
                         >
-                          <div className="mb-2 flex items-center justify-between border-b border-slate-200/80 pb-2">
+                          <div className="mb-2 flex items-center justify-between border-b border-slate-200/60 pb-2">
                             <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-slate-800">{groupName}</span>
-                              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold tabular-nums text-slate-500 ring-1 ring-slate-200">
+                              <span className="text-xs font-semibold text-slate-800">{groupName}</span>
+                              <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-500 ring-1 ring-slate-200/80">
                                 {selCount}/{groupItems.length}
                               </span>
                             </div>
@@ -868,9 +1079,9 @@ export function RoleAccessManager({
                                       : Array.from(new Set([...prev, ...keys]))
                                   )
                                 }
-                                className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                                className="text-[11px] font-semibold text-[#4F46E5] hover:underline"
                               >
-                                {allSelected ? "Clear all" : "Select all"}
+                                {allSelected ? "Clear" : "Select all"}
                               </button>
                             )}
                           </div>
@@ -882,7 +1093,11 @@ export function RoleAccessManager({
                                   key={t.key}
                                   className={`flex items-start gap-2.5 rounded-lg p-2 transition ${
                                     canManageRoles ? "cursor-pointer" : "cursor-default"
-                                  } ${checked ? "bg-white shadow-sm ring-1 ring-indigo-200" : "hover:bg-white/70"}`}
+                                  } ${
+                                    checked
+                                      ? "bg-white ring-1 ring-indigo-500/20 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                                      : "hover:bg-white/75"
+                                  }`}
                                 >
                                   <input
                                     type="checkbox"
@@ -900,11 +1115,13 @@ export function RoleAccessManager({
                               );
                             })}
                           </div>
-                        </motion.div>
+                        </div>
                       );
                     })}
                     {groupedTasks.length === 0 && (
-                      <div className="col-span-full py-8 text-center text-xs text-slate-400">No tasks match your search</div>
+                      <div className="col-span-full py-8 text-center text-xs text-slate-400">
+                        No permissions match your filter.
+                      </div>
                     )}
                   </div>
                 </div>
@@ -913,53 +1130,55 @@ export function RoleAccessManager({
           </motion.div>
         )}
 
-        {/* ───────── USERS TAB ───────── */}
+        {/* ───────── TEAM & SEAT QUOTAS TAB ───────── */}
         {subTab === "users" && (
           <motion.div
             key="users"
-            initial={reduce ? false : { opacity: 0, y: 10 }}
+            initial={reduce ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
-            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+            transition={{ duration: 0.22 }}
+            className="space-y-4"
           >
             {!canManageUsers && !isOnboardingLocked ? (
-              <div className="flex flex-col items-center py-12 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+              <div className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-white py-12 text-center">
+                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
                   <Lock className="h-5 w-5" />
                 </span>
                 <p className="mt-3 max-w-sm text-sm text-slate-600">
-                  Your current role ({currentRole}) does not have the <code className="rounded bg-slate-100 px-1 font-mono text-xs">rbac:manage_users</code> permission.
+                  Your current role ({currentRole}) does not include the{" "}
+                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">rbac:manage_users</code>{" "}
+                  permission.
                 </p>
               </div>
             ) : (
               <>
-                {/* Live Seat Quotas Summary Strip */}
+                {/* Pearlescent Seat Quotas Strip */}
                 {seatQuotas ? (
-                  <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
-                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white via-indigo-50/25 to-cyan-50/25 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-800">
+                        <span className="text-xs font-semibold text-slate-800">
                           {seatQuotas.unlimited
                             ? "Zentio Platform Owner — Unlimited Role Seats"
-                            : "Base Package (core_full) Per-Role Seat Quotas"}
+                            : "Workspace Package Per-Role Seat Quotas"}
                         </span>
                         {seatQuotas.unlimited ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-950 px-2.5 py-0.5 text-[10px] font-bold text-cyan-200">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#4F46E5] ring-1 ring-inset ring-indigo-500/15">
                             <InfinityIcon className="h-3 w-3" /> Unlimited
                           </span>
                         ) : (
-                          <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200">
-                            {seatQuotas.total_used} / {seatQuotas.total_max ?? 10} Total Seats Used
+                          <span className="rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#4F46E5] ring-1 ring-inset ring-indigo-500/15">
+                            {seatQuotas.total_used} / {seatQuotas.total_max ?? 10} seats used
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] text-slate-500">
-                        Custom roles count toward their underlying Base RBAC tier.
+                      <span className="text-[11px] text-slate-400">
+                        Custom roles count toward their base RBAC tier.
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
                       {(
                         [
                           { key: "Admin", label: "Admin" },
@@ -973,33 +1192,35 @@ export function RoleAccessManager({
                         const used = q?.used ?? 0;
                         const cap = q?.max ?? null;
                         const full = Boolean(q && !q.unlimited && q.at_limit);
-                        const pct = cap ? Math.min(100, Math.round((used / cap) * 100)) : 20;
+                        const pct = cap ? Math.min(100, Math.round((used / cap) * 100)) : 22;
                         return (
                           <div
                             key={item.key}
-                            className={`rounded-xl border px-3 py-2 ${
+                            className={`rounded-xl border px-3 py-2.5 ${
                               full
-                                ? "border-amber-300 bg-amber-50/80"
-                                : "border-slate-200 bg-white"
+                                ? "border-amber-200 bg-amber-50/70"
+                                : "border-slate-200/75 bg-white/95"
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1">
-                              <span className="truncate text-[11px] font-semibold text-slate-600">
+                              <span className="truncate text-[11px] font-medium text-slate-500">
                                 {item.label}
                               </span>
                               {full ? (
-                                <span className="rounded bg-amber-200/80 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-900">
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800">
                                   Full
                                 </span>
                               ) : null}
                             </div>
-                            <div className="mt-1 font-mono text-sm font-extrabold text-slate-900">
+                            <div className="mt-1 font-mono text-[13.5px] font-bold text-slate-900">
                               {cap === null ? `${used} / ∞` : `${used} / ${cap}`}
                             </div>
-                            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                            <div className="mt-2 h-[3px] overflow-hidden rounded-full bg-slate-100">
                               <div
                                 className={`h-full rounded-full ${
-                                  full ? "bg-amber-500" : "bg-indigo-600"
+                                  full
+                                    ? "bg-amber-500"
+                                    : "bg-gradient-to-r from-[#4F46E5] to-cyan-400 opacity-85"
                                 }`}
                                 style={{ width: `${pct}%` }}
                               />
@@ -1011,139 +1232,187 @@ export function RoleAccessManager({
                   </div>
                 ) : null}
 
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="relative w-full max-w-sm">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
-                      placeholder="Search by username, email or role"
-                      className={`${inputCls} pl-9`}
-                    />
+                {/* Toolbar & Users Table Card */}
+                <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
+                    <div className="relative w-full max-w-sm">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        placeholder="Search by name, username, email or role"
+                        className={`${inputCls} pl-9 py-1.5 text-[13px]`}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isOnboardingLocked}
+                      title={
+                        isOnboardingLocked
+                          ? "Locked until Zentio Admin approves your business account."
+                          : undefined
+                      }
+                      onClick={openCreateUser}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#4F46E5] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {isOnboardingLocked ? <Lock className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
+                      Create user
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={isOnboardingLocked}
-                    title={
-                      isOnboardingLocked
-                        ? "Locked until Zentio Admin approves your business account."
-                        : undefined
-                    }
-                    onClick={openCreateUser}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-500 px-4 py-2.5 text-xs font-bold text-white shadow-[0_10px_20px_-10px_rgba(79,70,229,0.85)] transition hover:from-indigo-700 hover:to-violet-600 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
-                  >
-                    {isOnboardingLocked ? <Lock className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />} Create new user
-                  </button>
-                </div>
 
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50">
-                      <tr className="text-[11px] font-semibold text-slate-500">
-                        <th className="px-4 py-3">User</th>
-                        <th className="px-4 py-3">Contact</th>
-                        <th className="px-4 py-3">Assigned role</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredUsers.map((usr, i) => {
-                        const effective = usr.assigned_role || usr.role;
-                        const isSelf = usr.username === currentUsername;
-                        const grad = ROLE_GRADS[Math.max(0, roles.findIndex((r) => r.name === effective)) % ROLE_GRADS.length];
-                        return (
-                          <motion.tr
-                            key={usr.id}
-                            initial={reduce ? false : { opacity: 0, y: 8 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ delay: Math.min(i, 10) * 0.03, duration: 0.25 }}
-                            className="transition hover:bg-indigo-50/40"
-                          >
-                            <td className="px-4 py-3">
-                              <div className="flex items-center gap-3">
-                                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-sm font-bold uppercase text-white ${grad}`}>
-                                  {usr.username.charAt(0)}
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
-                                    {usr.username}
-                                    {isSelf && (
-                                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">You</span>
-                                    )}
-                                  </div>
-                                  <div className="truncate text-[11px] text-slate-500">{usr.email || "No email"}</div>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="px-4 py-3 font-mono text-slate-500">{usr.masked_contact || "—"}</td>
-                            <td className="px-4 py-3">
-                              <select
-                                value={effective}
-                                disabled={isOnboardingLocked || (usr.role === "Admin" && currentRole !== "Admin")}
-                                onChange={(e) => void handleQuickAssignRole(usr, e.target.value)}
-                                aria-label={`Assign role for ${usr.username}`}
-                                className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 outline-none transition hover:bg-indigo-50 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                {roles.map((r) => {
-                                  const q = seatQuotas?.role_quotas?.[r.base_role];
-                                  const sameBucket = r.base_role === usr.role;
-                                  const blockedByCap = Boolean(q && !q.unlimited && q.at_limit && !sameBucket);
-                                  const blockedAdmin = r.base_role === "Admin" && currentRole !== "Admin";
-                                  const capSuffix = blockedAdmin
-                                    ? " (Admin only)"
-                                    : q
-                                      ? q.unlimited
-                                        ? ""
-                                        : ` (${q.used}/${q.max}${blockedByCap ? " — Full" : ""})`
-                                      : "";
-                                  return (
-                                    <option key={r.id} value={r.name} disabled={blockedByCap || blockedAdmin}>
-                                      {r.name}
-                                      {capSuffix}
-                                    </option>
-                                  );
-                                })}
-                              </select>
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={isOnboardingLocked}
-                                  onClick={() => openEditUser(usr)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  <Edit3 className="h-3 w-3" /> Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isSelf || isOnboardingLocked}
-                                  onClick={() => void handleDeleteUser(usr)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-35"
-                                >
-                                  <Trash2 className="h-3 w-3" /> Delete
-                                </button>
-                              </div>
-                            </td>
-                          </motion.tr>
-                        );
-                      })}
-                      {filteredUsers.length === 0 && (
-                        <tr>
-                          <td colSpan={4} className="px-4 py-10 text-center text-xs text-slate-400">
-                            No users found
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-100 bg-slate-50/70">
+                        <tr className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400">
+                          <th className="px-4 py-2.5">User</th>
+                          <th className="px-4 py-2.5">Contact</th>
+                          <th className="px-4 py-2.5">Role</th>
+                          <th className="px-4 py-2.5">Effective Scope &amp; AI Bots</th>
+                          <th className="px-4 py-2.5 text-right">Actions</th>
                         </tr>
-                      )}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredUsers.map((usr) => {
+                          const effective = usr.assigned_role || usr.role;
+                          const isSelf = usr.username === currentUsername;
+                          const displayName = usr.full_name?.trim() || usr.username;
+                          return (
+                            <tr
+                              key={usr.id}
+                              className="transition-colors hover:bg-slate-50/70"
+                            >
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-3">
+                                  <span
+                                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold uppercase ${
+                                      isSelf
+                                        ? "bg-gradient-to-br from-[#4F46E5] to-indigo-500 text-white ring-2 ring-indigo-100"
+                                        : "bg-[#EEF2FF] text-[#4F46E5] ring-1 ring-inset ring-indigo-500/15"
+                                    }`}
+                                  >
+                                    {displayName.charAt(0)}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-semibold text-slate-900">
+                                      <span>{displayName}</span>
+                                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-slate-600">
+                                        @{usr.username}
+                                      </span>
+                                      {isSelf && (
+                                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                                          You
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="truncate text-[11px] text-slate-500">
+                                      {usr.email || "No email"}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 font-mono text-slate-500">
+                                {usr.masked_contact || "—"}
+                              </td>
+                              <td className="px-4 py-3">
+                                <select
+                                  value={effective}
+                                  disabled={
+                                    isOnboardingLocked ||
+                                    (usr.role === "Admin" && currentRole !== "Admin")
+                                  }
+                                  onChange={(e) => void handleQuickAssignRole(usr, e.target.value)}
+                                  aria-label={`Assign role for ${displayName}`}
+                                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none transition hover:border-indigo-300 focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {roles.map((r) => {
+                                    const q = seatQuotas?.role_quotas?.[r.base_role];
+                                    const sameBucket = r.base_role === usr.role;
+                                    const blockedByCap = Boolean(
+                                      q && !q.unlimited && q.at_limit && !sameBucket
+                                    );
+                                    const blockedAdmin =
+                                      r.base_role === "Admin" && currentRole !== "Admin";
+                                    const capSuffix = blockedAdmin
+                                      ? " (Admin only)"
+                                      : q
+                                        ? q.unlimited
+                                          ? ""
+                                          : ` (${q.used}/${q.max}${blockedByCap ? " — Full" : ""})`
+                                        : "";
+                                    return (
+                                      <option
+                                        key={r.id}
+                                        value={r.name}
+                                        disabled={blockedByCap || blockedAdmin}
+                                      >
+                                        {r.name}
+                                        {capSuffix}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                              </td>
+                              <td className="px-4 py-3">
+                                {(() => {
+                                  const rDef = roles.find((r) => r.name === effective);
+                                  const tList = rDef?.tasks_json || [];
+                                  const botNames: string[] = [];
+                                  const hubOn = tList.includes("agents:hub_view");
+                                  if (hubOn && tList.includes("agents:use_nova")) botNames.push("Nova");
+                                  if (hubOn && tList.includes("agents:use_pip")) botNames.push("Pip");
+                                  if (hubOn && tList.includes("agents:use_atlas")) botNames.push("Atlas");
+                                  if (tList.includes("agents:use_sage") || tList.length === 0) botNames.push("Sage");
+                                  return (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700">
+                                        {tList.length} permissions
+                                      </span>
+                                      <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10.5px] font-bold text-[#4F46E5]">
+                                        Bots: {botNames.join(", ")}
+                                      </span>
+                                    </div>
+                                  );
+                                })()}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isOnboardingLocked}
+                                    onClick={() => openEditUser(usr)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    <Edit3 className="h-3 w-3" /> Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSelf || isOnboardingLocked}
+                                    onClick={() => void handleDeleteUser(usr)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200/90 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-35"
+                                  >
+                                    <Trash2 className="h-3 w-3" /> Delete
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {filteredUsers.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-400">
+                              No matching users found
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </>
             )}
           </motion.div>
         )}
-
       </AnimatePresence>
 
       {/* ───────── MODAL: NEW ROLE ───────── */}
@@ -1152,16 +1421,25 @@ export function RoleAccessManager({
           <Modal
             key="newrole"
             wide
-            title="Create new role"
+            title="Create custom role"
+            subtitle="Define a role name, base RBAC tier, and allowed actions."
             icon={KeyRound}
             onClose={() => setShowNewRole(false)}
             onSubmit={(e) => void handleCreateRole(e)}
             footer={
               <>
-                <button type="button" onClick={() => setShowNewRole(false)} className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowNewRole(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" disabled={savingRole || !newRoleName.trim()} className="rounded-lg bg-gradient-to-r from-indigo-600 to-violet-500 px-4 py-2 text-xs font-bold text-white hover:from-indigo-700 hover:to-violet-600 disabled:opacity-50">
+                <button
+                  type="submit"
+                  disabled={savingRole || !newRoleName.trim()}
+                  className="rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4338CA] disabled:opacity-50"
+                >
                   {savingRole ? "Creating…" : "Create role"}
                 </button>
               </>
@@ -1170,40 +1448,64 @@ export function RoleAccessManager({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <Label>Role name *</Label>
-                <input required value={newRoleName} onChange={(e) => setNewRoleName(e.target.value)} placeholder="e.g. Shift_Supervisor" className={inputCls} />
+                <input
+                  required
+                  value={newRoleName}
+                  onChange={(e) => setNewRoleName(e.target.value)}
+                  placeholder="e.g. Shift_Supervisor"
+                  className={inputCls}
+                />
               </div>
               <div>
                 <Label>Base RBAC tier</Label>
-                <select value={newRoleBase} onChange={(e) => setNewRoleBase(e.target.value as Role)} className={inputCls}>
+                <select
+                  value={newRoleBase}
+                  onChange={(e) => setNewRoleBase(e.target.value as Role)}
+                  className={inputCls}
+                >
                   {BASE_ROLES.filter((br) => br !== "Admin" || currentRole === "Admin").map((br) => (
-                    <option key={br} value={br}>{br}</option>
+                    <option key={br} value={br}>
+                      {br}
+                    </option>
                   ))}
                 </select>
               </div>
             </div>
             <div>
               <Label>Description</Label>
-              <input value={newRoleDesc} onChange={(e) => setNewRoleDesc(e.target.value)} placeholder="Describe what this role can access" className={inputCls} />
+              <input
+                value={newRoleDesc}
+                onChange={(e) => setNewRoleDesc(e.target.value)}
+                placeholder="Describe what this role can access"
+                className={inputCls}
+              />
             </div>
             <div>
-              <Label>Assign tasks ({newRoleTasks.length} selected)</Label>
-              <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-2">
+              <Label>Assign permissions ({newRoleTasks.length} selected)</Label>
+              <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 sm:grid-cols-2">
                 {tasks.map((t) => {
                   const checked = newRoleTasks.includes(t.key);
                   return (
-                    <label key={t.key} className={`flex cursor-pointer items-center gap-2.5 rounded-lg bg-white px-2.5 py-2 text-xs transition ${checked ? "ring-1 ring-indigo-200" : "hover:bg-slate-50"}`}>
+                    <label
+                      key={t.key}
+                      className={`flex cursor-pointer items-center gap-2.5 rounded-lg bg-white px-2.5 py-2 text-xs transition ${
+                        checked ? "ring-1 ring-indigo-500/25" : "hover:bg-slate-50"
+                      }`}
+                    >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() =>
                           setNewRoleTasks((prev) =>
-                            prev.includes(t.key) ? prev.filter((k) => k !== t.key) : [...prev, t.key]
+                            prev.includes(t.key)
+                              ? prev.filter((k) => k !== t.key)
+                              : [...prev, t.key]
                           )
                         }
                         className="peer sr-only"
                       />
                       <Checkbox checked={checked} />
-                      <span className="font-semibold text-slate-800">{t.label}</span>
+                      <span className="font-medium text-slate-800">{t.label}</span>
                     </label>
                   );
                 })}
@@ -1213,47 +1515,112 @@ export function RoleAccessManager({
         )}
       </AnimatePresence>
 
-      {/* ───────── MODAL: USER ───────── */}
+      {/* ───────── MODAL: CREATE / EDIT USER ───────── */}
       <AnimatePresence>
         {showUserModal && (
           <Modal
             key="user"
-            title={editingUser ? `Edit user: ${editingUser.username}` : "Create new user"}
+            title={
+              editingUser
+                ? `Edit ${editingUser.full_name || editingUser.username}`
+                : "Create new user"
+            }
+            subtitle={
+              editingUser
+                ? `@${editingUser.username} · Update profile, sign-in ID, or role.`
+                : "Provision a new workspace account with role permissions."
+            }
             icon={UserPlus}
             onClose={() => setShowUserModal(false)}
             onSubmit={(e) => void handleSaveUser(e)}
             footer={
               <>
-                <button type="button" onClick={() => setShowUserModal(false)} className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowUserModal(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" disabled={savingUser} className="rounded-lg bg-gradient-to-r from-indigo-600 to-violet-500 px-4 py-2 text-xs font-bold text-white hover:from-indigo-700 hover:to-violet-600 disabled:opacity-50">
+                <button
+                  type="submit"
+                  disabled={savingUser}
+                  className="rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4338CA] disabled:opacity-50"
+                >
                   {savingUser ? "Saving…" : editingUser ? "Save changes" : "Create user"}
                 </button>
               </>
             }
           >
-            {!editingUser && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <Label>Full name</Label>
+                <input
+                  value={uFullName}
+                  onChange={(e) => setUFullName(e.target.value)}
+                  placeholder="e.g. Root Admin"
+                  className={inputCls}
+                />
+              </div>
               <div>
                 <Label>Username *</Label>
-                <input required minLength={2} value={uUsername} onChange={(e) => setUUsername(e.target.value)} placeholder="e.g. cashier2" className={inputCls} />
+                <input
+                  required
+                  minLength={2}
+                  value={uUsername}
+                  onChange={(e) => setUUsername(e.target.value)}
+                  placeholder="e.g. rootadmin"
+                  className={inputCls}
+                />
+                {editingUser ? (
+                  <p className="mt-1 text-[10.5px] text-slate-400">
+                    Used for sign-in; must be unique.
+                  </p>
+                ) : null}
               </div>
-            )}
+            </div>
             <div>
               <Label>Email</Label>
-              <input type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="user@zentio-erp.io" className={inputCls} />
+              <input
+                type="email"
+                value={uEmail}
+                onChange={(e) => setUEmail(e.target.value)}
+                placeholder="user@zentio-erp.io"
+                className={inputCls}
+              />
             </div>
             <div>
               <Label>Contact phone</Label>
-              <input value={uContact} onChange={(e) => setUContact(e.target.value)} placeholder="+94-77-***-1010" className={inputCls} />
+              <input
+                value={uContact}
+                onChange={(e) => setUContact(e.target.value)}
+                placeholder="+94-77-***-1010"
+                className={inputCls}
+              />
             </div>
             <div>
-              <Label>{editingUser ? "New password (leave blank to keep current)" : "Password * (min 6 chars)"}</Label>
-              <input type="password" required={!editingUser} minLength={6} value={uPassword} onChange={(e) => setUPassword(e.target.value)} placeholder="••••••" className={inputCls} />
+              <Label>
+                {editingUser
+                  ? "New password (leave blank to keep current)"
+                  : "Password * (min 6 chars)"}
+              </Label>
+              <input
+                type="password"
+                required={!editingUser}
+                minLength={6}
+                value={uPassword}
+                onChange={(e) => setUPassword(e.target.value)}
+                placeholder="••••••"
+                className={inputCls}
+              />
             </div>
             <div>
               <Label>Assign role *</Label>
-              <select value={uRole} onChange={(e) => setURole(e.target.value)} className={`${inputCls} font-semibold`}>
+              <select
+                value={uRole}
+                onChange={(e) => setURole(e.target.value)}
+                className={`${inputCls} font-semibold`}
+              >
                 {roles
                   .filter((r) => r.base_role !== "Admin" || currentRole === "Admin")
                   .map((r) => {

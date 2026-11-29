@@ -34,7 +34,17 @@ ROLES = ("Cashier", "Storekeeper", "Purchasing_Officer", "Manager", "Admin")
 
 # Independently hard-coded expected matrix (regression lock on sql_guard.ROLE_ALLOWED_TABLES).
 EXPECTED_ALLOWED_TABLES: dict[str, set[str]] = {
-    "Cashier": {"items", "sales", "sale_lines", "stock_movements"},
+    "Cashier": {
+        "items",
+        "sales",
+        "sale_lines",
+        "stock_movements",
+        "customers",
+        "sales_quotations",
+        "sales_quotation_lines",
+        "sales_orders",
+        "sales_order_lines",
+    },
     "Storekeeper": {
         "items",
         "purchase_orders",
@@ -43,6 +53,9 @@ EXPECTED_ALLOWED_TABLES: dict[str, set[str]] = {
         "grn_lines",
         "stock_movements",
         "suppliers",
+        "warehouses",
+        "warehouse_stocks",
+        "stock_transfers",
     },
     "Purchasing_Officer": {
         "items",
@@ -55,6 +68,9 @@ EXPECTED_ALLOWED_TABLES: dict[str, set[str]] = {
         "sales",
         "sale_lines",
         "approvals",
+        "warehouses",
+        "warehouse_stocks",
+        "supplier_bills",
     },
     "Manager": set(ALL_ERP_TABLES),
     "Admin": set(ALL_ERP_TABLES),
@@ -284,7 +300,7 @@ def test_allow_list_matrix_matches_expected_definition() -> None:
     assert set(ROLE_ALLOWED_TABLES) == set(ROLES)
     for role in ROLES:
         assert set(ROLE_ALLOWED_TABLES[role]) == EXPECTED_ALLOWED_TABLES[role], role
-    assert len(ALL_ERP_TABLES) == 12
+    assert len(ALL_ERP_TABLES) == 25
 
 
 @pytest.mark.parametrize("role", ROLES)

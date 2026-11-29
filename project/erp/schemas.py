@@ -80,6 +80,7 @@ class EmployeeBase(BaseModel):
 
     tenant_id: str = "tenant_demo"
     username: str = Field(min_length=2, max_length=120)
+    full_name: Optional[str] = Field(default=None, max_length=200)
     role: EmployeeRole = EmployeeRole.CASHIER
     assigned_role: str = ""
     email: str = ""
@@ -95,6 +96,8 @@ class EmployeeCreate(EmployeeBase):
 class EmployeeUpdate(BaseModel):
     """Request payload for updating an existing employee account."""
 
+    username: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    full_name: Optional[str] = Field(default=None, max_length=200)
     email: Optional[str] = Field(default=None, max_length=200)
     masked_contact: Optional[str] = Field(default=None, max_length=120)
     password: Optional[str] = Field(default=None, min_length=6, max_length=128)
@@ -228,6 +231,7 @@ class TokenResponse(BaseModel):
     permissions: List[str] = Field(default_factory=list)
     tenant_id: str
     username: str
+    full_name: Optional[str] = None
     onboarding_status: str = "APPROVED"
     tenant_status: str = "ACTIVE"
     business_name: str = ""
@@ -250,7 +254,7 @@ class SaasPlanOut(BaseModel):
 
 
 class SaasTenantOut(BaseModel):
-    """Sanitized SaaS workspace registration record with live seat utilization."""
+    """Sanitized SaaS workspace registration record with live seat utilization & billing state."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -268,6 +272,16 @@ class SaasTenantOut(BaseModel):
     decision_note: Optional[str] = None
     approved_at: Optional[datetime] = None
     approved_by: Optional[str] = None
+    subscription_started_at: Optional[datetime] = None
+    next_payment_due_at: Optional[datetime] = None
+    last_payment_at: Optional[datetime] = None
+    payment_method: str = "WHATSAPP_MANUAL"
+    payment_status: str = "UNPAID"
+    payment_proof_url: Optional[str] = None
+    payment_reference: Optional[str] = None
+    payment_history_json: List[Dict[str, Any]] = Field(default_factory=list)
+    monthly_fee_lkr: float = 14900.0
+    is_overdue: bool = False
     created_at: datetime
     seat_counts: Dict[str, int] = Field(default_factory=dict)
     seat_limits: Dict[str, Optional[int]] = Field(default_factory=dict)
@@ -288,6 +302,43 @@ class SaasRegistrationDecisionRequest(BaseModel):
 
     decision: str = Field(min_length=4, max_length=24)
     note: Optional[str] = Field(default=None, max_length=500)
+
+
+class SaasTenantUpdateRequest(BaseModel):
+    """Platform Admin manual edit & lifecycle/payment override for a customer tenant."""
+
+    business_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    owner_name: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    contact_email: Optional[str] = Field(default=None, max_length=200)
+    business_phone: Optional[str] = Field(default=None, max_length=64)
+    business_address: Optional[str] = Field(default=None, max_length=255)
+    industry: Optional[str] = Field(default=None, max_length=120)
+    plan_code: Optional[str] = Field(default=None, max_length=64)
+    status: Optional[str] = Field(default=None, max_length=32)
+    payment_status: Optional[str] = Field(default=None, max_length=32)
+    payment_method: Optional[str] = Field(default=None, max_length=32)
+    payment_reference: Optional[str] = Field(default=None, max_length=120)
+    decision_note: Optional[str] = Field(default=None, max_length=500)
+    next_payment_due_at: Optional[datetime] = None
+
+
+class SaasPaymentApproveRequest(BaseModel):
+    """Platform Admin payment verification payload after checking WhatsApp deposit."""
+
+    note: Optional[str] = Field(default=None, max_length=500)
+    extend_months: int = Field(default=1, ge=1, le=12)
+    amount_lkr: Optional[float] = Field(default=None, gt=0)
+
+
+class SaasPayHereCheckoutResponse(BaseModel):
+    """PayHere card payment readiness & signed payload response."""
+
+    enabled: bool = False
+    sandbox: bool = True
+    coming_soon: bool = True
+    message: str
+    checkout_url: str = ""
+    payload: Dict[str, Any] = Field(default_factory=dict)
 
 
 class SaasRegisterResponse(TokenResponse):
@@ -706,6 +757,7 @@ class ReturnNoteResponse(BaseModel):
     reasons_json: List[str] = Field(default_factory=list)
     notes: str = ""
     total_returned_qty: int
+    status: str = "PENDING_CREDIT"
     created_by: Optional[int] = None
     created_at: datetime
     lines: List[ReturnNoteLineResponse] = Field(default_factory=list)
@@ -734,6 +786,9 @@ class StockMovementResponse(StockMovementCreate):
 
     id: int
     timestamp: datetime
+    sku: Optional[str] = None
+    item_name: Optional[str] = None
+    actor_username: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -1203,3 +1258,411 @@ class DepartmentResponse(BaseModel):
     head_id: Optional[int] = None
     head_username: Optional[str] = None
     created_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Warehouses & Stock Transfers (Inventory Suite)
+# ---------------------------------------------------------------------------
+
+
+class WarehouseCreate(BaseModel):
+    code: str = Field(min_length=2, max_length=48)
+    name: str = Field(min_length=2, max_length=160)
+    address: str = Field(default="", max_length=255)
+    contact_person: str = Field(default="", max_length=160)
+    phone: str = Field(default="", max_length=64)
+    capacity: int = Field(default=5000, ge=0)
+    is_default: bool = False
+    is_active: bool = True
+
+
+class WarehouseUpdate(BaseModel):
+    code: Optional[str] = Field(default=None, min_length=2, max_length=48)
+    name: Optional[str] = Field(default=None, min_length=2, max_length=160)
+    address: Optional[str] = Field(default=None, max_length=255)
+    contact_person: Optional[str] = Field(default=None, max_length=160)
+    phone: Optional[str] = Field(default=None, max_length=64)
+    capacity: Optional[int] = Field(default=None, ge=0)
+    is_default: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class WarehouseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    code: str
+    name: str
+    address: str = ""
+    contact_person: str = ""
+    phone: str = ""
+    capacity: int = 5000
+    is_default: bool = False
+    is_active: bool = True
+    total_skus: int = 0
+    total_units: int = 0
+    created_at: datetime
+
+
+class WarehouseStockRow(BaseModel):
+    warehouse_id: int
+    warehouse_code: str
+    warehouse_name: str
+    item_id: int
+    sku: str
+    item_name: str
+    category: str
+    quantity: int
+    reorder_point: int
+
+
+class StockTransferCreate(BaseModel):
+    from_warehouse_id: int
+    to_warehouse_id: int
+    item_id: int
+    quantity: int = Field(gt=0)
+    notes: str = Field(default="", max_length=500)
+
+
+class StockTransferResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    transfer_number: str
+    from_warehouse_id: int
+    from_warehouse_name: str = ""
+    to_warehouse_id: int
+    to_warehouse_name: str = ""
+    item_id: int
+    sku: str = ""
+    item_name: str = ""
+    quantity: int
+    status: str
+    notes: str = ""
+    created_by: Optional[int] = None
+    created_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Supplier Bills & Return Note Updates (Purchasing Suite)
+# ---------------------------------------------------------------------------
+
+
+class ReturnNoteStatusUpdate(BaseModel):
+    status: str = Field(min_length=2, max_length=32)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class SupplierBillCreate(BaseModel):
+    supplier_id: int
+    po_id: Optional[int] = None
+    grn_id: Optional[int] = None
+    vendor_invoice_ref: str = Field(default="", max_length=80)
+    issue_date: str = Field(default="", max_length=32)
+    due_date: str = Field(default="", max_length=32)
+    subtotal: float = Field(ge=0.0)
+    tax_amount: float = Field(default=0.0, ge=0.0)
+    notes: str = Field(default="", max_length=1000)
+    status: str = "POSTED"
+
+
+class SupplierBillUpdate(BaseModel):
+    vendor_invoice_ref: Optional[str] = Field(default=None, max_length=80)
+    issue_date: Optional[str] = Field(default=None, max_length=32)
+    due_date: Optional[str] = Field(default=None, max_length=32)
+    subtotal: Optional[float] = Field(default=None, ge=0.0)
+    tax_amount: Optional[float] = Field(default=None, ge=0.0)
+    status: Optional[str] = Field(default=None, max_length=32)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class SupplierBillPaymentPayload(BaseModel):
+    amount: float = Field(gt=0.0)
+    payment_method: str = Field(default="BANK_TRANSFER", max_length=32)
+    payment_reference: str = Field(default="", max_length=80)
+
+
+class SupplierBillResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    bill_number: str
+    vendor_invoice_ref: str = ""
+    supplier_id: int
+    supplier_name: str = ""
+    po_id: Optional[int] = None
+    po_number: Optional[str] = None
+    grn_id: Optional[int] = None
+    issue_date: str = ""
+    due_date: str = ""
+    subtotal: float
+    tax_amount: float
+    total_amount: float
+    amount_paid: float
+    balance_due: float = 0.0
+    payment_method: str = "BANK_TRANSFER"
+    payment_reference: str = ""
+    match_status: str = "DIRECT"
+    status: str = "POSTED"
+    notes: str = ""
+    created_by: Optional[int] = None
+    created_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Sales Module (Order-to-Cash: Customers, Quotations, Orders, Invoices, Returns)
+# ---------------------------------------------------------------------------
+
+
+class CustomerCreate(BaseModel):
+    customer_code: Optional[str] = Field(default=None, max_length=48)
+    name: str = Field(min_length=2, max_length=200)
+    customer_type: str = Field(default="WHOLESALE", max_length=32)
+    contact_person: str = Field(default="", max_length=160)
+    email: str = Field(default="", max_length=200)
+    phone: str = Field(default="", max_length=64)
+    address: str = Field(default="", max_length=255)
+    tax_id: str = Field(default="", max_length=64)
+    price_tier: str = Field(default="", max_length=64)
+    credit_limit: float = Field(default=100000.0, ge=0.0)
+    payment_terms_days: int = Field(default=30, ge=0)
+    is_active: bool = True
+    notes: str = Field(default="", max_length=1000)
+
+
+class CustomerUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    customer_type: Optional[str] = Field(default=None, max_length=32)
+    contact_person: Optional[str] = Field(default=None, max_length=160)
+    email: Optional[str] = Field(default=None, max_length=200)
+    phone: Optional[str] = Field(default=None, max_length=64)
+    address: Optional[str] = Field(default=None, max_length=255)
+    tax_id: Optional[str] = Field(default=None, max_length=64)
+    price_tier: Optional[str] = Field(default=None, max_length=64)
+    credit_limit: Optional[float] = Field(default=None, ge=0.0)
+    payment_terms_days: Optional[int] = Field(default=None, ge=0)
+    is_active: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class CustomerResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    customer_code: str
+    name: str
+    customer_type: str
+    contact_person: str = ""
+    email: str = ""
+    phone: str = ""
+    address: str = ""
+    tax_id: str = ""
+    price_tier: str = ""
+    credit_limit: float = 100000.0
+    payment_terms_days: int = 30
+    is_active: bool = True
+    notes: str = ""
+    total_invoiced: float = 0.0
+    outstanding_balance: float = 0.0
+    order_count: int = 0
+    created_at: datetime
+
+
+class SalesDocLineInput(BaseModel):
+    item_id: int
+    quantity: int = Field(gt=0)
+    unit_price: Optional[float] = Field(default=None, ge=0.0)
+
+
+class SalesDocLineResponse(BaseModel):
+    id: int
+    item_id: int
+    sku: str = ""
+    item_name: str = ""
+    quantity: int
+    unit_price: float
+    line_total: float = 0.0
+
+
+class SalesQuotationCreate(BaseModel):
+    customer_id: int
+    valid_until: str = Field(default="", max_length=32)
+    discount_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    tax_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    status: str = "DRAFT"
+    notes: str = Field(default="", max_length=1000)
+    lines: List[SalesDocLineInput] = Field(min_length=1)
+
+
+class SalesQuotationUpdate(BaseModel):
+    customer_id: Optional[int] = None
+    valid_until: Optional[str] = Field(default=None, max_length=32)
+    discount_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    tax_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    status: Optional[str] = Field(default=None, max_length=32)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    lines: Optional[List[SalesDocLineInput]] = None
+
+
+class SalesQuotationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    quote_number: str
+    customer_id: int
+    customer_name: str = ""
+    valid_until: str = ""
+    subtotal: float
+    discount_pct: float
+    tax_pct: float
+    total_amount: float
+    status: str
+    notes: str = ""
+    converted_order_id: Optional[int] = None
+    created_by: Optional[int] = None
+    created_at: datetime
+    lines: List[SalesDocLineResponse] = Field(default_factory=list)
+
+
+class SalesOrderCreate(BaseModel):
+    customer_id: int
+    quotation_id: Optional[int] = None
+    warehouse_id: Optional[int] = None
+    delivery_date: str = Field(default="", max_length=32)
+    shipping_address: str = Field(default="", max_length=255)
+    discount_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    tax_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    status: str = "DRAFT"
+    notes: str = Field(default="", max_length=1000)
+    lines: List[SalesDocLineInput] = Field(min_length=1)
+
+
+class SalesOrderUpdate(BaseModel):
+    customer_id: Optional[int] = None
+    warehouse_id: Optional[int] = None
+    delivery_date: Optional[str] = Field(default=None, max_length=32)
+    shipping_address: Optional[str] = Field(default=None, max_length=255)
+    discount_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    tax_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    status: Optional[str] = Field(default=None, max_length=32)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    lines: Optional[List[SalesDocLineInput]] = None
+
+
+class SalesOrderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    order_number: str
+    customer_id: int
+    customer_name: str = ""
+    quotation_id: Optional[int] = None
+    warehouse_id: Optional[int] = None
+    warehouse_name: str = ""
+    delivery_date: str = ""
+    shipping_address: str = ""
+    subtotal: float
+    discount_pct: float
+    tax_pct: float
+    total_amount: float
+    status: str
+    notes: str = ""
+    created_by: Optional[int] = None
+    created_at: datetime
+    lines: List[SalesDocLineResponse] = Field(default_factory=list)
+
+
+class SalesInvoiceCreate(BaseModel):
+    customer_id: int
+    order_id: Optional[int] = None
+    issue_date: str = Field(default="", max_length=32)
+    due_date: str = Field(default="", max_length=32)
+    discount_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    tax_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    status: str = "ISSUED"
+    notes: str = Field(default="", max_length=1000)
+    lines: List[SalesDocLineInput] = Field(min_length=1)
+
+
+class SalesInvoiceUpdate(BaseModel):
+    issue_date: Optional[str] = Field(default=None, max_length=32)
+    due_date: Optional[str] = Field(default=None, max_length=32)
+    status: Optional[str] = Field(default=None, max_length=32)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class SalesInvoicePaymentPayload(BaseModel):
+    amount: float = Field(gt=0.0)
+    payment_method: str = Field(default="BANK_TRANSFER", max_length=32)
+    payment_reference: str = Field(default="", max_length=80)
+
+
+class SalesInvoiceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    invoice_number: str
+    customer_id: int
+    customer_name: str = ""
+    order_id: Optional[int] = None
+    order_number: Optional[str] = None
+    issue_date: str = ""
+    due_date: str = ""
+    subtotal: float
+    discount_pct: float
+    tax_pct: float
+    total_amount: float
+    amount_paid: float
+    balance_due: float = 0.0
+    payment_method: str = "BANK_TRANSFER"
+    payment_reference: str = ""
+    status: str
+    notes: str = ""
+    created_by: Optional[int] = None
+    created_at: datetime
+    lines: List[SalesDocLineResponse] = Field(default_factory=list)
+
+
+class CustomerReturnCreate(BaseModel):
+    customer_id: int
+    invoice_id: Optional[int] = None
+    pos_sale_id: Optional[int] = None
+    disposition: str = Field(default="RESTOCK", max_length=32)
+    reason: str = Field(default="Defective / Customer Exchange", max_length=255)
+    notes: str = Field(default="", max_length=1000)
+    lines: List[SalesDocLineInput] = Field(min_length=1)
+
+
+class CustomerReturnUpdate(BaseModel):
+    disposition: Optional[str] = Field(default=None, max_length=32)
+    reason: Optional[str] = Field(default=None, max_length=255)
+    status: Optional[str] = Field(default=None, max_length=32)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class CustomerReturnResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: str
+    credit_note_number: str
+    customer_id: int
+    customer_name: str = ""
+    invoice_id: Optional[int] = None
+    invoice_number: Optional[str] = None
+    pos_sale_id: Optional[int] = None
+    disposition: str
+    total_refund: float
+    reason: str = ""
+    status: str
+    notes: str = ""
+    created_by: Optional[int] = None
+    created_at: datetime
+    lines: List[SalesDocLineResponse] = Field(default_factory=list)
