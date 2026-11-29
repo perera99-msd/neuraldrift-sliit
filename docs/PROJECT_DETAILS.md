@@ -1,8 +1,8 @@
-# Zentio ERP — Project Details & Technical Disclosures
+# Zentio ERP — Release 3.0 Project Details & Technical Disclosures
 
 > **Team Neural Drift (Sri Lanka Institute of Information Technology — SLIIT)**
 > **Competition:** Innodata AI Catalyst '26 — University Track (Multi-Agent AI for Global Problems)
-> **Repository:** `perera99-msd/neuraldrift-sliit`
+> **Release:** `v3.0` | **Repository:** `perera99-msd/neuraldrift-sliit`
 
 ---
 
@@ -17,11 +17,13 @@ Deploying a single monolithic LLM agent over an ERP database creates three sever
 2. **Unauthorized Financial Mutations:** Autonomous tool-calling agents without deterministic dry-run approval gates risk creating unapproved Purchase Orders or corrupting stock ledgers.
 3. **Unbounded Loops & Hallucinated Math:** LLM-driven orchestration can stall on API timeouts or hallucinate reorder quantities and anomaly z-scores.
 
-**Zentio ERP** solves all three by combining:
-- **Deterministic Non-LLM LangGraph Orchestration (`project/agents/orchestrator.py`):** Enforces `max_steps=8`, `20s` per-step timeout, `2` retries, `MemorySaver` + `AgentCase` DB persistence, and LangGraph `interrupt()` human approval gates.
-- **Role-Scoped Tri-Agent Specialization (`pos_agent`, `db_agent`, `help_agent`):** Each agent operates strictly within its domain and RBAC boundary, communicating via Pydantic v2 `AgentMessage` and `CaseState` blackboard contracts (`project/erp/schemas.py`).
-- **12-Table Multi-Tenant Schema (`project/erp/models.py`):** `employees`, `suppliers`, `items`, `purchase_orders`, `po_lines`, `goods_received_notes`, `grn_lines`, `stock_movements`, `sales`, `sale_lines`, `agent_cases`, and `approvals`, all scoped by `tenant_id`.
-- **5-Tier RBAC (`project/erp/auth.py`):** `Cashier`, `Storekeeper`, `Purchasing_Officer`, `Manager`, and `Admin` enforced across FastAPI endpoints, SQLGlot AST allow-lists (`sql_guard.py`), and agent outputs.
+**Zentio ERP (Release 3.0)** solves all three by combining:
+- **Deterministic Non-LLM LangGraph Orchestration (`project/agents/orchestrator.py` — Nova):** Enforces `max_steps=8`, `20s` per-step timeout, `2` retries, `MemorySaver` + `AgentCase` DB persistence, and LangGraph `interrupt()` human approval gates.
+- **Role-Scoped Specialist AI Team (`Nova`, `Pip`, `Atlas`, `Sage`):** Each agent operates strictly within its domain and RBAC boundary, communicating via Pydantic v2 `AgentMessage` and `CaseState` blackboard contracts (`project/erp/schemas.py`).
+- **34-Table Multi-Tenant Enterprise Schema (`project/erp/models.py`):** Full POS checkout, Sales & B2B invoicing, Purchasing & 3-way Bills, GRN tolerance & Supplier Returns, Multi-Warehouse & Transfers, HR (employees/departments/attendance/leave), Dynamic RBAC (`roles`), AI Governance (`agent_cases`/`approvals`), and Multi-Tenant SaaS Subscription Billing (`saas_tenants`), all scoped by `tenant_id`.
+- **2-Part Enterprise RBAC & Platform Governance (`project/erp/rbac.py` & `auth.py`):** 5 base tiers (`Cashier`, `Storekeeper`, `Purchasing_Officer`, `Manager`, `Admin`) + custom roles with 1-click presets. `System & Traces` and RBAC Part 1 (`Roles & Permissions`) are restricted to Main Zentio ERP Admin (`tenant_demo`); Customer Entity Admins manage RBAC Part 2 (`Team & Seat Quotas`). Cashiers see only **Sage** in UI while backend POS/W1 logic runs silently.
+- **10-Slot Multi-Provider AI Failover & 3-Tier DB Failover (`project/config.py`, `database.py`):** Round-robin rotation across up to 10 API keys (`Gemini`, `Groq`, `OpenRouter`, etc.) with `rule_fallback` safety net, plus automatic `Neon PostgreSQL -> Local SQLite -> DB_FAIL` engine rebinding.
+- **SaaS Tenant CRUD & Monthly Billing (`project/erp/routers/saas.py`):** Full workspace CRUD, WhatsApp Bank Deposit (`+94766055480`) receipt upload & verification, exact monthly due-date auto-suspension, Tenant `Settings` tab, and PayHere IPN webhook scaffold (locked pre-deployment).
 - **Guarded Tool Layer (`project/tools/`):** AST-validated read-only SQL (`sql_guard.py`), deterministic Pandas/SciPy analytics (`analytics.py`), dry-run approval diffs (`actions.py`), Rank-BM25 policy retrieval (`knowledge.py`), and dynamic `@register_tool` extensibility (`registry.py`).
 
 ---
@@ -33,14 +35,14 @@ All dependencies are open-source and pinned in `project/requirements.txt` (22 pa
 | Layer | Technology / Package | License | Role in Zentio ERP |
 |:--|:--|:--|:--|
 | **Web API & Serving** | `fastapi`, `uvicorn[standard]`, `httpx` | MIT / BSD | Async REST APIs, JWT auth, static mounting of `project/web/out/` at `localhost:8000` |
-| **Database & ORM** | `sqlalchemy[asyncio]`, `aiosqlite`, `asyncpg` | MIT / Apache-2.0 | 12-table multi-tenant async ORM (SQLite local parity, PostgreSQL production ready) |
+| **Database & ORM** | `sqlalchemy[asyncio]`, `aiosqlite`, `asyncpg` | MIT / Apache-2.0 | 34-table multi-tenant async ORM with 3-tier Neon/SQLite failover |
 | **Validation & Config** | `pydantic` v2, `pydantic-settings`, `python-dotenv` | MIT / BSD | Typed `AgentMessage` / `CaseState` blackboard contracts & `.env` configuration |
 | **Agent Orchestration** | `langgraph`, `litellm` | MIT | Deterministic state machine, checkpointer, `interrupt()` gate, provider-agnostic LLM client |
 | **SQL Safety & Math** | `sqlglot`, `pandas`, `numpy`, `scipy` | MIT / BSD | AST read-only SQL rewriting/allow-listing; 30-day velocity & z-score anomaly detection |
 | **Knowledge Retrieval** | `rank-bm25` | Apache-2.0 | Deterministic local BM25 retrieval over `project/kb_docs/` policy & schema manuals |
 | **Auth & Seeding** | `pyjwt`, `passlib[bcrypt]`, `bcrypt`, `faker` | MIT / BSD / Apache-2.0 | HS256 JWT tokens, bcrypt password hashing, deterministic 1k/10k/100k ERP data generation |
 | **Frontend Dashboard** | Next.js 15, React, Tailwind CSS, `lucide-react` | MIT | Pre-compiled static export (`project/web/out/`); zero Node.js runtime needed to evaluate |
-| **Testing & QA** | `pytest`, `pytest-asyncio` | MIT / Apache-2.0 | 355 automated tests across ERP core, SQL guard, RBAC, W1–W3 workflows & adversarial safety |
+| **Testing & QA** | `pytest`, `pytest-asyncio` | MIT / Apache-2.0 | 455 automated tests across ERP core, SQL guard, 2-part RBAC, SaaS billing, W1–W3 workflows & adversarial safety |
 
 *Compliance Note (Rule 02):* All third-party libraries are used strictly under their respective permissive open-source licenses (MIT, BSD, Apache-2.0). No proprietary third-party code or datasets were copied; all ERP datasets are synthetically generated by `project/erp/seed.py`.
 
@@ -65,7 +67,7 @@ In full compliance with **Innodata AI Catalyst '26 Rule 03 (Mandatory Disclosure
 
 | Component | Provider / Engine | Exact Model / Mode | Settings | Notes |
 |:--|:--|:--|:--|:--|
-| **Default Runtime LLM** (`project/config.py`) | Google Gemini via `litellm` | `gemini/gemini-2.5-flash` | `temperature=0.0`, `max_tokens=2048` | Provider-agnostic via `LLMClient`; also compatible with Anthropic Claude 3.5 Sonnet or OpenAI GPT-4o-mini via `LLM_MODEL` in `.env` |
+| **Default Runtime LLM** (`project/config.py`) | 10-Slot Multi-Provider Pool via `litellm` | `gemini/gemini-3.5-flash-lite` (slot default) + `groq` / `openrouter` | `temperature=0.0`, `max_tokens=2048` | Supports up to 10 API keys (`LLM_API_KEY_1..10`) with auto provider detection, backup models, and deprecated model migration |
 | **Orchestration Router** | Deterministic Python / LangGraph | Non-LLM `StateGraph` | `max_steps=8`, `timeout=20s`, `retries=2` | No LLM calls in control-flow routing; guarantees bounded execution and `interrupt()` gating |
 | **Offline / Fallback Mode** | Deterministic Rule Engine | `rule_fallback` | `0` tokens, `\$0.0000` cost | Automatically engages when `LLM_API_KEY` is absent or on LLM timeout/error (`100%` graceful fallback reliability, `0` unauthorized writes) |
 
@@ -98,4 +100,4 @@ Executed via `python project/main.py --benchmark --repeat 3 --include-s5` (raw l
 1. **Offline Deterministic Fallback vs. Live LLM Accuracy:** The official reproducible 3-repeat run above executed without a live `LLM_API_KEY` (`0` tokens, `\$0.0000` cost). While deterministic fallbacks guarantee `100%` W1/W2/W3 workflow safety and `0` unauthorized writes, arbitrary natural-language SQL generation across all 30 S1 queries and 25 S2 fault codes requires a live LLM provider key configured in `.env`.
 2. **Multi-Tenancy Enforcement Layer:** Tenant isolation (`tenant_id`) is currently enforced at the ORM, FastAPI dependency, and SQLGlot AST layers (`sql_guard.py`). Production PostgreSQL deployments should additionally enable database-level Row-Level Security (RLS) policies.
 3. **Bounded Multi-Turn Depth:** Orchestration is strictly capped at `max_steps = 8` (`AGENT_MAX_STEPS`) to guarantee bounded latency (`p50 < 2.5s`) and predictable token cost (`MAX_COST_USD_PER_CASE = 0.25`). Complex multi-stage tasks beyond 8 hops escalate cleanly to a human operator.
-4. **Demo Media Asset:** `project-demo.mp4` (5–10 min, 1080p H.264/AAC, `< 100 MB`) is scheduled for Day 7 final recording and submission assembly.
+4. **Release 3.0 Complete & Future Roadmap (Phase 4+):** All Release 3.0 core capabilities (`34` tables, **Nova/Pip/Atlas/Sage** AI team, 10-slot AI + 3-tier DB failover, 2-part RBAC, SaaS Tenant CRUD, and WhatsApp `+94766055480` monthly billing) are complete and verified (`455 passed` tests). Future phases include live PayHere production webhook activation, additional specialist bots (`Maya`, `Leo`, `Zara`, `Finn`), and multi-branch Growth/Enterprise tiers.

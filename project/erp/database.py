@@ -38,7 +38,7 @@ class DatabaseConnectionFailedError(RuntimeError):
 
 
 class Base(DeclarativeBase):
-    """Shared declarative base for all 13 core Zentio ERP ORM models."""
+    """Shared declarative base for all 18 core Zentio ERP ORM models."""
 
 
 def _enable_sqlite_foreign_keys(dbapi_connection: object, _connection_record: object) -> None:
@@ -178,6 +178,19 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
             ("bank_name", "VARCHAR(120) NOT NULL DEFAULT ''"),
             ("transaction_ref", "VARCHAR(64) NOT NULL DEFAULT ''"),
         ]
+        _EMPLOYEE_HR_COLS = [
+            ("full_name", "VARCHAR(200)"),
+            ("department", "VARCHAR(120)"),
+            ("job_title", "VARCHAR(120)"),
+            ("date_of_birth", "DATE"),
+            ("hire_date", "DATE"),
+            ("employment_status", "VARCHAR(32) NOT NULL DEFAULT 'ACTIVE'"),
+            ("salary", "FLOAT"),
+            ("national_id", "VARCHAR(64)"),
+            ("address", "TEXT"),
+            ("emergency_contact_name", "VARCHAR(200)"),
+            ("emergency_contact_phone", "VARCHAR(64)"),
+        ]
         if dialect_name.startswith("sqlite"):
             cols_res = await conn.execute(text("PRAGMA table_info(employees)"))
             col_names = {str(row[1]).lower() for row in cols_res.fetchall()}
@@ -193,6 +206,11 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                 await conn.execute(
                     text("ALTER TABLE employees ADD COLUMN onboarding_status VARCHAR(32) NOT NULL DEFAULT 'APPROVED'")
                 )
+            for col_name, col_def in _EMPLOYEE_HR_COLS:
+                if col_name not in col_names:
+                    await conn.execute(
+                        text(f"ALTER TABLE employees ADD COLUMN {col_name} {col_def}")
+                    )
             await conn.execute(
                 text(
                     "UPDATE employees SET email = username || '@zentio-erp.io' "
@@ -214,6 +232,78 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                     await conn.execute(
                         text(f"ALTER TABLE sales ADD COLUMN {col_name} {col_def}")
                     )
+            # Migrate new PurchaseOrder columns on SQLite
+            po_cols_res = await conn.execute(text("PRAGMA table_info(purchase_orders)"))
+            po_col_names = {str(row[1]).lower() for row in po_cols_res.fetchall()}
+            _PO_EXTRA_COLS = [
+                ("po_number", "VARCHAR(48)"),
+                ("notes", "TEXT NOT NULL DEFAULT ''"),
+                ("expected_date", "VARCHAR(32)"),
+                ("created_by", "INTEGER"),
+            ]
+            for col_name, col_def in _PO_EXTRA_COLS:
+                if col_name not in po_col_names:
+                    await conn.execute(
+                        text(f"ALTER TABLE purchase_orders ADD COLUMN {col_name} {col_def}")
+                    )
+            await conn.execute(
+                text(
+                    "UPDATE purchase_orders SET po_number = 'PO-' || printf('%06d', id) "
+                    "WHERE po_number IS NULL OR po_number = ''"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_po_tenant_number "
+                    "ON purchase_orders (tenant_id, po_number)"
+                )
+            )
+            # Migrate new Supplier contact columns on SQLite
+            sup_cols_res = await conn.execute(text("PRAGMA table_info(suppliers)"))
+            sup_col_names = {str(row[1]).lower() for row in sup_cols_res.fetchall()}
+            _SUPPLIER_EXTRA_COLS = [
+                ("contact_person", "VARCHAR(160) NOT NULL DEFAULT ''"),
+                ("address", "VARCHAR(255) NOT NULL DEFAULT ''"),
+                ("email", "VARCHAR(200) NOT NULL DEFAULT ''"),
+                ("phone", "VARCHAR(64) NOT NULL DEFAULT ''"),
+                ("landline", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ]
+            for col_name, col_def in _SUPPLIER_EXTRA_COLS:
+                if col_name not in sup_col_names:
+                    await conn.execute(
+                        text(f"ALTER TABLE suppliers ADD COLUMN {col_name} {col_def}")
+                    )
+            # Migrate extra_prices_json on items (SQLite)
+            item_cols_res = await conn.execute(text("PRAGMA table_info(items)"))
+            item_col_names = {str(row[1]).lower() for row in item_cols_res.fetchall()}
+            if "extra_prices_json" not in item_col_names:
+                await conn.execute(
+                    text("ALTER TABLE items ADD COLUMN extra_prices_json TEXT NOT NULL DEFAULT '[]'")
+                )
+            rn_cols_res = await conn.execute(text("PRAGMA table_info(return_notes)"))
+            rn_col_names = {str(row[1]).lower() for row in rn_cols_res.fetchall()}
+            if "status" not in rn_col_names:
+                await conn.execute(
+                    text("ALTER TABLE return_notes ADD COLUMN status VARCHAR(32) NOT NULL DEFAULT 'PENDING_CREDIT'")
+                )
+            # Migrate SaaS subscription & billing columns on SQLite
+            saas_cols_res = await conn.execute(text("PRAGMA table_info(saas_tenants)"))
+            saas_col_names = {str(row[1]).lower() for row in saas_cols_res.fetchall()}
+            _SAAS_BILLING_COLS = [
+                ("subscription_started_at", "DATETIME"),
+                ("next_payment_due_at", "DATETIME"),
+                ("last_payment_at", "DATETIME"),
+                ("payment_method", "VARCHAR(32) NOT NULL DEFAULT 'WHATSAPP_MANUAL'"),
+                ("payment_status", "VARCHAR(32) NOT NULL DEFAULT 'UNPAID'"),
+                ("payment_proof_url", "VARCHAR(255)"),
+                ("payment_reference", "VARCHAR(120)"),
+                ("payment_history_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ]
+            for col_name, col_def in _SAAS_BILLING_COLS:
+                if col_name not in saas_col_names:
+                    await conn.execute(
+                        text(f"ALTER TABLE saas_tenants ADD COLUMN {col_name} {col_def}")
+                    )
         elif dialect_name.startswith("postgres"):
             await conn.execute(
                 text(
@@ -230,6 +320,10 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                     "ALTER TABLE employees ADD COLUMN IF NOT EXISTS onboarding_status VARCHAR(32) NOT NULL DEFAULT 'APPROVED'"
                 )
             )
+            for col_name, col_def in _EMPLOYEE_HR_COLS:
+                await conn.execute(
+                    text(f"ALTER TABLE employees ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
+                )
             await conn.execute(
                 text(
                     "UPDATE employees SET email = CONCAT(username, '@zentio-erp.io') "
@@ -247,6 +341,61 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
             for col_name, col_def in _SALE_PAYMENT_COLS:
                 await conn.execute(
                     text(f"ALTER TABLE sales ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
+                )
+            # Migrate new PurchaseOrder columns on PostgreSQL
+            await conn.execute(
+                text("ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS po_number VARCHAR(48)")
+            )
+            await conn.execute(
+                text("ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT ''")
+            )
+            await conn.execute(
+                text("ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS expected_date VARCHAR(32)")
+            )
+            await conn.execute(
+                text("ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS created_by INTEGER")
+            )
+            await conn.execute(
+                text(
+                    "UPDATE purchase_orders SET po_number = CONCAT('PO-', LPAD(id::text, 6, '0')) "
+                    "WHERE po_number IS NULL OR po_number = ''"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_po_tenant_number "
+                    "ON purchase_orders (tenant_id, po_number)"
+                )
+            )
+            # Migrate new Supplier contact columns on PostgreSQL
+            for col_name, col_def in [
+                ("contact_person", "VARCHAR(160) NOT NULL DEFAULT ''"),
+                ("address", "VARCHAR(255) NOT NULL DEFAULT ''"),
+                ("email", "VARCHAR(200) NOT NULL DEFAULT ''"),
+                ("phone", "VARCHAR(64) NOT NULL DEFAULT ''"),
+                ("landline", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ]:
+                await conn.execute(
+                    text(f"ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
+                )
+            await conn.execute(
+                text("ALTER TABLE items ADD COLUMN IF NOT EXISTS extra_prices_json JSON NOT NULL DEFAULT '[]'")
+            )
+            await conn.execute(
+                text("ALTER TABLE return_notes ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'PENDING_CREDIT'")
+            )
+            for col_name, col_def in [
+                ("subscription_started_at", "TIMESTAMPTZ"),
+                ("next_payment_due_at", "TIMESTAMPTZ"),
+                ("last_payment_at", "TIMESTAMPTZ"),
+                ("payment_method", "VARCHAR(32) NOT NULL DEFAULT 'WHATSAPP_MANUAL'"),
+                ("payment_status", "VARCHAR(32) NOT NULL DEFAULT 'UNPAID'"),
+                ("payment_proof_url", "VARCHAR(255)"),
+                ("payment_reference", "VARCHAR(120)"),
+                ("payment_history_json", "JSON NOT NULL DEFAULT '[]'"),
+            ]:
+                await conn.execute(
+                    text(f"ALTER TABLE saas_tenants ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
                 )
 
 
@@ -459,7 +608,9 @@ async def connect_db_with_failover(
         if probe["connected"]:
             try:
                 if init_schema:
-                    await asyncio.wait_for(init_db(cand_engine), timeout=timeout_sec)
+                    await asyncio.wait_for(
+                        init_db(cand_engine), timeout=max(10.0, timeout_sec * 4)
+                    )
 
                 is_failover = idx > 0
                 new_factory = create_session_factory(cand_engine)

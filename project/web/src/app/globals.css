@@ -3,6 +3,18 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --zx-canvas: #f8fafc;
+    --zx-surface: #ffffff;
+    --zx-border: #e2e8f0;
+    --zx-ink: #0f172a;
+    --zx-ink-muted: #475569;
+    --zx-brand: #4f46e5;
+    --zx-brand-dark: #4338ca;
+    --zx-brand-soft: #eef2ff;
+    --zx-accent: #06b6d4;
+  }
+
   html {
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
@@ -90,8 +102,26 @@
   background: #94a3b8;
 }
 
+.rail-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.rail-scroll:hover {
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.rail-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
 .rail-scroll::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.rail-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
 }
 
 /* Sliding marquee text on row/cell hover */
@@ -147,5 +177,33 @@
   .zx-ticker-track {
     animation: none;
   }
+}
+
+/* Guarantee zero focus/active/selection border box on the floating Support Agent launcher */
+.support-agent-launcher,
+.support-agent-launcher:focus,
+.support-agent-launcher:focus-visible,
+.support-agent-launcher:active,
+.support-agent-launcher *,
+.support-agent-launcher *:focus,
+.support-agent-launcher *:focus-visible,
+.support-agent-launcher *:active {
+  outline: none !important;
+  outline-width: 0 !important;
+  outline-style: none !important;
+  outline-color: transparent !important;
+  -webkit-tap-highlight-color: transparent !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.support-agent-trigger,
+.support-agent-trigger:hover,
+.support-agent-trigger:focus,
+.support-agent-trigger:focus-visible,
+.support-agent-trigger:active {
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
 }
 

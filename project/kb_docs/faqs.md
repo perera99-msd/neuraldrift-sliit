@@ -31,13 +31,13 @@ Cashiers may give up to 10% discount automatically. A discount above 10% is off-
 
 ### Q4. Why did Zentio propose a reorder PO for an item?
 
-Zentio watches stock after every sale. When `stock_qty` is at or below the item's `reorder_point`, the POS Agent raises a `low_stock` event and the DB & System Agent prepares a proposal. It checks the 30-day sales velocity, supplier lead time, safety stock, and open POs. Example: SKU-8821 fell to 12 units with a reorder point of 20, selling 4.2 units/day with a 5-day lead time and no open PO, so a PO for 50 units was proposed. The proposal is a dry run; nothing is saved until a Purchasing Officer approves it.
+Zentio watches stock after every sale. When `stock_qty` is at or below the item's `reorder_point`, **Pip** (the POS Agent, `pos_agent`) raises a `low_stock` event and **Atlas** (the DB & Stock Analyst Bot, `db_agent`), coordinated by **Nova** (`orchestrator`), prepares a proposal. Atlas checks the 30-day sales velocity, supplier lead time, safety stock, and open POs. Example: SKU-8821 fell to 12 units with a reorder point of 20, selling 4.2 units/day with a 5-day lead time and no open PO, so a PO for 50 units was proposed. The proposal is a dry run; nothing is saved until a Purchasing Officer approves it.
 
 ### Q5. Why did I get a Permission Denied error when asking about product cost?
 
 **Error code:** `RBAC_ROLE_VIOLATION`.
 
-`unit_cost` (cost price) is restricted to Purchasing_Officer, Manager, and Admin. Cashiers and Storekeepers can see the sale price and stock, but not the cost. Payroll and administrative data are Admin-only. The Help Agent only shows facts your role is allowed to see. Ask a user with the right role if you need the information.
+`unit_cost` (cost price) is restricted to Purchasing_Officer, Manager, and Admin. Cashiers and Storekeepers can see the sale price and stock, but not the cost. Payroll and administrative data are Admin-only. **Sage** (the Policy & Support Bot, `help_agent`), **Pip**, and **Atlas** only show facts your role is allowed to see. Ask a user with the right role if you need the information.
 
 ### Q6. How do I approve or reject an AI-generated proposal?
 

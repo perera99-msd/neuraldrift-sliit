@@ -23,7 +23,7 @@ from .email_service import (
     read_login_email_logs,
     send_login_notification_email,
 )
-from .models import Employee, EmployeeRole, SaasTenant
+from .models import Employee, EmployeeRole, SaasTenant, utc_now
 from .schemas import (
     EmployeeResponse,
     LoginEmailDispatchStatus,
@@ -191,7 +191,7 @@ ONBOARDING_PENDING_MESSAGE = (
 async def resolve_tenant_context(
     db: AsyncSession, tenant_id: str
 ) -> tuple[str, str, Optional[str]]:
-    """Return `(tenant_status, business_name, logo_url)` for `tenant_id`."""
+    """Return `(tenant_status, business_name, logo_url)` and auto-block overdue subscriptions."""
     row = (
         await db.execute(select(SaasTenant).where(SaasTenant.id == tenant_id))
     ).scalar_one_or_none()
@@ -202,6 +202,24 @@ async def resolve_tenant_context(
             else tenant_id
         )
         return "ACTIVE", default_name, "/zentio-mark.svg"
+
+    default_tenant = get_settings().DEFAULT_TENANT_ID
+    now = utc_now()
+    due_at = getattr(row, "next_payment_due_at", None)
+    if (
+        tenant_id != default_tenant
+        and (row.status or "").upper() == "ACTIVE"
+        and due_at is not None
+    ):
+        due_cmp = due_at if due_at.tzinfo is not None else due_at.replace(tzinfo=now.tzinfo)
+        if now > due_cmp:
+            row.status = "SUSPENDED"
+            row.payment_status = "OVERDUE"
+            note_prefix = f"Auto-blocked: Monthly subscription payment overdue since {due_cmp.strftime('%Y-%m-%d')}."
+            row.decision_note = note_prefix if not row.decision_note else f"{row.decision_note} | {note_prefix}"
+            await db.commit()
+            await db.refresh(row)
+
     return (
         (row.status or "ACTIVE").upper(),
         row.business_name or tenant_id,
@@ -340,6 +358,7 @@ async def login(
         permissions=assigned_tasks,
         tenant_id=employee.tenant_id,
         username=employee.username,
+        full_name=employee.full_name,
         email=recipient_email,
         email_notification=LoginEmailDispatchStatus(**email_result),
         onboarding_status=user_onboarding,
@@ -391,6 +410,7 @@ async def get_me(
         id=current_user.id,
         tenant_id=current_user.tenant_id,
         username=current_user.username,
+        full_name=current_user.full_name,
         role=current_user.role,
         assigned_role=current_user.effective_role,
         email=current_user.email,

@@ -45,11 +45,36 @@ ALL_ERP_TABLES: frozenset[str] = frozenset(
         "sale_lines",
         "agent_cases",
         "approvals",
+        "warehouses",
+        "warehouse_stocks",
+        "stock_transfers",
+        "supplier_bills",
+        "customers",
+        "sales_quotations",
+        "sales_quotation_lines",
+        "sales_orders",
+        "sales_order_lines",
+        "sales_invoices",
+        "sales_invoice_lines",
+        "customer_returns",
+        "customer_return_lines",
     }
 )
 
 ROLE_ALLOWED_TABLES: dict[str, frozenset[str]] = {
-    EmployeeRole.CASHIER.value: frozenset({"items", "sales", "sale_lines", "stock_movements"}),
+    EmployeeRole.CASHIER.value: frozenset(
+        {
+            "items",
+            "sales",
+            "sale_lines",
+            "stock_movements",
+            "customers",
+            "sales_quotations",
+            "sales_quotation_lines",
+            "sales_orders",
+            "sales_order_lines",
+        }
+    ),
     EmployeeRole.STOREKEEPER.value: frozenset(
         {
             "items",
@@ -59,6 +84,9 @@ ROLE_ALLOWED_TABLES: dict[str, frozenset[str]] = {
             "grn_lines",
             "stock_movements",
             "suppliers",
+            "warehouses",
+            "warehouse_stocks",
+            "stock_transfers",
         }
     ),
     EmployeeRole.PURCHASING_OFFICER.value: frozenset(
@@ -73,6 +101,9 @@ ROLE_ALLOWED_TABLES: dict[str, frozenset[str]] = {
             "sales",
             "sale_lines",
             "approvals",
+            "warehouses",
+            "warehouse_stocks",
+            "supplier_bills",
         }
     ),
     EmployeeRole.MANAGER.value: ALL_ERP_TABLES,

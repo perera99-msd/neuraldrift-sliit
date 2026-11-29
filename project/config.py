@@ -324,6 +324,17 @@ class Settings(BaseSettings):
     BASE_PLAN_MAX_STOREKEEPER: int = 2
     BASE_PLAN_MAX_CASHIER: int = 3
 
+    # SaaS Subscription Billing, WhatsApp Manual Deposit & PayHere Integration
+    SAAS_WHATSAPP_NUMBER: str = "+94766055480"
+    SAAS_MONTHLY_PRICE_LKR: float = 14900.0
+    PAYHERE_ENABLED: bool = False
+    PAYHERE_SANDBOX: bool = True
+    PAYHERE_MERCHANT_ID: str = ""
+    PAYHERE_MERCHANT_SECRET: str = ""
+    PAYHERE_NOTIFY_URL: str = ""
+    PAYHERE_RETURN_URL: str = ""
+    PAYHERE_CANCEL_URL: str = ""
+
     # Observability & Logging
     TRACE_LOG_PATH: str = "logs/traces.jsonl"
     LOG_LEVEL: str = "INFO"
@@ -337,7 +348,7 @@ class Settings(BaseSettings):
     COMPANY_NAME: str = "Zentio ERP Retail Solutions"
     COMPANY_ADDRESS: str = "No. 42, Innovation Way, Colombo 03, Sri Lanka"
     COMPANY_PHONE: str = "+94 11 234 5678"
-    COMPANY_EMAIL: str = "billing@zentio-erp.io"
+    COMPANY_EMAIL: str = "zentioerp@gmail.com"
 
     # Email / SMTP Login Notification Settings
     SMTP_HOST: str = ""
@@ -356,6 +367,8 @@ class Settings(BaseSettings):
         "DEMO_MODE",
         "SMTP_USE_TLS",
         "LOGIN_EMAIL_ENABLED",
+        "PAYHERE_ENABLED",
+        "PAYHERE_SANDBOX",
         mode="before",
     )
     @classmethod

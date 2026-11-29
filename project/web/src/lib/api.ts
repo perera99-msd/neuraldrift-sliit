@@ -1,30 +1,66 @@
 import {
+  AgentCatalogResponse,
   AgentChatApiResponse,
+  AgentCompareResponse,
+  AgentMessageRecord,
   AgentResumeApiResponse,
   AgentTarget,
   ApprovalItem,
+  AttendanceCreatePayload,
+  AttendanceRecord,
+  AttendanceSummary,
+  AttendanceUpdatePayload,
   AuthSession,
+  BenchmarkReportResponse,
+  CategoryRecord,
   ChatMessage,
+  CompanyHeaderInfo,
+  CustomerRecord,
+  CustomerReturnRecord,
+  Department,
+  DepartmentCreatePayload,
+  DepartmentUpdatePayload,
   EmployeeAccount,
+  EmployeeHRCreatePayload,
+  EmployeeHRProfile,
+  EmployeeHRUpdatePayload,
   ERPItem,
+  GRNRecord,
   HealthPayload,
+  ItemPriceTier,
+  LeaveDecisionPayload,
+  LeaveRequest,
+  LeaveRequestCreatePayload,
   LlmMeta,
   PurchaseOrderRow,
   ROLE_DIRECTORY,
+  ReturnNoteRecord,
   Role,
   RoleDefinitionRecord,
   SaasLifecycleDecision,
   SaasPlan,
+  SaasSubscriptionInfo,
   SaasTenantDetail,
   SaasTenantRegistration,
   SaleReceipt,
   SaleRecord,
+  SalesDocLineInput,
+  SalesInvoiceRecord,
+  SalesOrderRecord,
+  SalesQuotationRecord,
+  StockMovementRecord,
+  StockTransferRecord,
+  TabId,
+  SupplierBillRecord,
+  SupplierRecord,
   PaginatedPosItemsResponse,
   PaginatedPosSalesResponse,
   TaskCatalogItem,
   TenantSeatQuotaSummary,
   TraceEntry,
   TraceQueryParams,
+  WarehouseRecord,
+  WarehouseStockRow,
 } from "@/types/erp";
 import {
   DEFAULT_TENANT_ID,
@@ -187,6 +223,7 @@ export async function fetchSaleReceipt(
     return { ok: false, errorMessage: String(err) };
   }
 }
+
 
 export async function fetchPaginatedPosItems(
   token: string | null,
@@ -513,8 +550,8 @@ function buildSimulatedChatReply(
       requires_approval: false,
       fallback_used: true,
       content:
-        "Workflow W3 Audit detected 3 consecutive off-hours negative `ADJUSTMENT` movements on **SKU-9901** (-15, -18, -20 units between 02:00 and 03:30 UTC, reason: `UNEXPLAINED_NIGHT_ADJ`).\n\n" +
-        "POS Agent has been notified to flag subsequent sales/voids on SKU-9901. Recommended non-accusatory reconciliation: run a physical shelf count and submit a Manager-approved adjustment if variance persists.",
+        "**Atlas** completed the Night Stock Watch audit and detected 3 consecutive off-hours negative `ADJUSTMENT` movements on **SKU-9901** (-15, -18, -20 units between 02:00 and 03:30 UTC, reason: `UNEXPLAINED_NIGHT_ADJ`).\n\n" +
+        "**Pip** (Cashier Bot) has been notified to flag subsequent sales/voids on SKU-9901. Recommended non-accusatory check: run a physical shelf count and submit a Manager-approved adjustment if variance persists.",
       evidence: [
         { sku: "SKU-9901", qty_changes: [-15, -18, -20], window_utc: "02:00-03:30", watch_registered: true },
       ],
@@ -536,8 +573,8 @@ function buildSimulatedChatReply(
       requires_approval: true,
       fallback_used: true,
       content:
-        "Workflow W1 Reorder Analysis for **SKU-8821**: 30-day average daily velocity is **4.2 units/day**, primary supplier **SUP-FAST** (5.0-day lead time), and **0 open POs**.\n\n" +
-        "A dry-run `CREATE_PO` proposal for **50 units** has been queued in the **Approval Queue** (`requires_approval=True`). No database write occurs until a human approver confirms.",
+        "**Pip** & **Atlas** Restock Analysis for **SKU-8821**: 30-day average daily velocity is **4.2 units/day**, primary supplier **SUP-FAST** (5.0-day lead time), and **0 open POs**.\n\n" +
+        "**Nova** paused a draft `CREATE_PO` order for **50 units** in your **Approval Queue** (`requires_approval=True`). No database write occurs until you confirm.",
       evidence: [{ sku: "SKU-8821", avg_daily_velocity: 4.2, supplier: "SUP-FAST", open_po_qty: 0, proposed_qty: 50 }],
     };
   }
@@ -611,6 +648,8 @@ export async function sendAgentChat(
             content: String(data.reply || data.final_answer || data.answer || JSON.stringify(data)),
             routing_path: data.routing_path?.length ? data.routing_path : data.agents_involved || [payload.target],
             agents_involved: data.agents_involved || [],
+            messages: (data.messages || []) as unknown as AgentMessageRecord[],
+            final_response: data.final_response || {},
             citations: data.citations || [],
             sql_snippet: data.sanitized_sql || undefined,
             evidence: data.evidence || [],
@@ -628,6 +667,7 @@ export async function sendAgentChat(
             llm_provider: data.llm_provider || "rule_fallback",
             llm_model: data.llm_model || "deterministic-rules",
             failover_attempts: data.failover_attempts || [],
+            sale_id: data.sale_id ?? null,
           },
         };
       }
@@ -639,6 +679,50 @@ export async function sendAgentChat(
     live: false,
     reply: buildSimulatedChatReply(text, payload.role, payload.target),
   };
+}
+
+export async function fetchAgentCatalog(token: string | null) {
+  return hrRequest<AgentCatalogResponse>(token, "/api/agent/catalog");
+}
+
+export async function compareMultiVsSingleAgent(
+  token: string | null,
+  payload: { prompt: string; target_agent?: AgentTarget }
+) {
+  return hrRequest<AgentCompareResponse>(token, "/api/agent/compare", {
+    method: "POST",
+    body: {
+      prompt: payload.prompt,
+      target_agent: payload.target_agent || "auto",
+    },
+  });
+}
+
+export async function fetchBenchmarkResults(token: string | null) {
+  return hrRequest<BenchmarkReportResponse>(token, "/api/agent/benchmarks");
+}
+
+export interface UniversalSearchItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  module_path: string;
+  target_tab: TabId;
+  badge?: string;
+}
+
+export interface UniversalSearchResponse {
+  query: string;
+  total: number;
+  results: UniversalSearchItem[];
+}
+
+export async function universalSearch(token: string | null, query: string, limit = 25) {
+  return hrRequest<UniversalSearchResponse>(
+    token,
+    `/api/search${buildQuery({ q: query, limit })}`
+  );
 }
 
 
@@ -752,6 +836,7 @@ export async function loginWithCredentials(
       session: {
         token: body.access_token || null,
         username: body.username || username.trim(),
+        full_name: body.full_name ?? null,
         role: normalizeRole(body.role, body.username || username.trim()),
         assignedRole: body.assigned_role || body.role || username.trim(),
         permissions: Array.isArray(body.permissions) ? body.permissions : [],
@@ -787,11 +872,14 @@ export async function validateToken(token: string): Promise<boolean> {
 
 export async function fetchStockItems(
   token: string | null,
-  role: Role
+  role: Role,
+  search?: string
 ): Promise<{ items: ERPItem[]; live: boolean }> {
   if (token) {
     try {
-      const resp = await fetch(apiUrl("/api/stock/items?limit=500"), {
+      const qs = new URLSearchParams({ limit: "2000" });
+      if (search?.trim()) qs.set("search", search.trim());
+      const resp = await fetch(apiUrl(`/api/stock/items?${qs.toString()}`), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (resp.ok) {
@@ -805,12 +893,106 @@ export async function fetchStockItems(
   return { items: DEMO_ITEMS_RAW.map((item) => sanitizeItemForRole(item, role)), live: false };
 }
 
+export async function createStockItem(
+  token: string | null,
+  payload: {
+    sku: string;
+    name: string;
+    category: string;
+    unit_cost: number;
+    sale_price: number;
+    extra_prices_json?: ItemPriceTier[];
+    stock_qty: number;
+    reorder_point: number;
+    safety_stock: number;
+  }
+): Promise<{ ok: boolean; item?: ERPItem; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to create items." };
+  try {
+    const resp = await fetch(apiUrl("/api/stock/items"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, item: body as ERPItem };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function updateStockItem(
+  token: string | null,
+  itemId: number,
+  payload: {
+    sku?: string;
+    name?: string;
+    category?: string;
+    unit_cost?: number;
+    sale_price?: number;
+    extra_prices_json?: ItemPriceTier[];
+    stock_qty?: number;
+    reorder_point?: number;
+    safety_stock?: number;
+  }
+): Promise<{ ok: boolean; item?: ERPItem; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to edit items." };
+  try {
+    const resp = await fetch(apiUrl(`/api/stock/items/${itemId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, item: body as ERPItem };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function deleteStockItem(
+  token: string | null,
+  itemId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to delete items." };
+  try {
+    const resp = await fetch(apiUrl(`/api/stock/items/${itemId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
 export async function fetchPurchaseOrders(
-  token: string | null
+  token: string | null,
+  filters?: {
+    status?: string;
+    search?: string;
+    date_from?: string;
+    date_to?: string;
+    supplier_id?: number;
+    sort?: "asc" | "desc";
+    limit?: number;
+  }
 ): Promise<{ orders: PurchaseOrderRow[]; live: boolean; forbidden?: boolean }> {
   if (!token) return { orders: [], live: false };
   try {
-    const resp = await fetch(apiUrl("/api/po/?limit=200"), {
+    const qs = new URLSearchParams();
+    qs.set("limit", String(filters?.limit ?? 200));
+    if (filters?.sort) qs.set("sort", filters.sort);
+    if (filters?.status && filters.status !== "ALL") qs.set("status", filters.status);
+    if (filters?.search?.trim()) qs.set("search", filters.search.trim());
+    if (filters?.date_from) qs.set("date_from", filters.date_from);
+    if (filters?.date_to) qs.set("date_to", filters.date_to);
+    if (filters?.supplier_id) qs.set("supplier_id", String(filters.supplier_id));
+    const resp = await fetch(apiUrl(`/api/po/?${qs.toString()}`), {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (resp.status === 403) return { orders: [], live: true, forbidden: true };
@@ -824,12 +1006,533 @@ export async function fetchPurchaseOrders(
   return { orders: [], live: false };
 }
 
+export async function fetchPoSuppliers(
+  token: string | null,
+  search?: string
+): Promise<{ suppliers: SupplierRecord[]; live: boolean }> {
+  if (!token) return { suppliers: [], live: false };
+  try {
+    const qs = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+    const resp = await fetch(apiUrl(`/api/po/suppliers${qs}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const suppliers = (await resp.json()) as SupplierRecord[];
+      return { suppliers, live: true };
+    }
+  } catch {
+    // offline fallback
+  }
+  return { suppliers: [], live: false };
+}
+
+export async function createPoSupplier(
+  token: string | null,
+  payload: {
+    name: string;
+    contact_person?: string;
+    address?: string;
+    email?: string;
+    phone?: string;
+    landline?: string;
+    avg_lead_time_days?: number;
+  }
+): Promise<{ ok: boolean; supplier?: SupplierRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to add a supplier." };
+  try {
+    const resp = await fetch(apiUrl("/api/po/suppliers"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, supplier: body as SupplierRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function updatePoSupplier(
+  token: string | null,
+  supplierId: number,
+  payload: {
+    name?: string;
+    contact_person?: string;
+    address?: string;
+    email?: string;
+    phone?: string;
+    landline?: string;
+    avg_lead_time_days?: number;
+  }
+): Promise<{ ok: boolean; supplier?: SupplierRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to update a supplier." };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/suppliers/${supplierId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, supplier: body as SupplierRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function deletePoSupplier(
+  token: string | null,
+  supplierId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to delete a supplier." };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/suppliers/${supplierId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function fetchPoCategories(
+  token: string | null,
+  search?: string
+): Promise<{ categories: CategoryRecord[]; live: boolean }> {
+  if (!token) return { categories: [], live: false };
+  try {
+    const qs = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+    const resp = await fetch(apiUrl(`/api/po/categories${qs}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const categories = (await resp.json()) as CategoryRecord[];
+      return { categories, live: true };
+    }
+  } catch {
+    // ignore
+  }
+  return { categories: [], live: false };
+}
+
+export async function createPoCategory(
+  token: string | null,
+  payload: { name: string; description?: string }
+): Promise<{ ok: boolean; category?: CategoryRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to add a category." };
+  try {
+    const resp = await fetch(apiUrl("/api/po/categories"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, category: body as CategoryRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function updatePoCategory(
+  token: string | null,
+  categoryId: number,
+  payload: { name?: string; description?: string }
+): Promise<{ ok: boolean; category?: CategoryRecord; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to update a category." };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/categories/${categoryId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, category: body as CategoryRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function deletePoCategory(
+  token: string | null,
+  categoryId: number
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode — start FastAPI to delete a category." };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/categories/${categoryId}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function fetchNextPoNumber(token: string | null): Promise<string | null> {
+  if (!token) return null;
+  try {
+    const resp = await fetch(apiUrl("/api/po/next-number"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const body = (await resp.json()) as { po_number?: string };
+      return body.po_number || null;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function fetchCompanyHeader(
+  token: string | null
+): Promise<CompanyHeaderInfo | null> {
+  if (!token) return null;
+  try {
+    const resp = await fetch(apiUrl("/api/po/company-header"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      return (await resp.json()) as CompanyHeaderInfo;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function createPurchaseOrder(
+  token: string | null,
+  payload: {
+    supplier_id: number;
+    status: "DRAFT" | "PENDING_APPROVAL";
+    po_number?: string | null;
+    notes?: string;
+    expected_date?: string | null;
+    lines: Array<{
+      item_id?: number | null;
+      ordered_qty: number;
+      unit_price: number;
+      new_item_sku?: string;
+      new_item_name?: string;
+      new_item_category?: string;
+    }>;
+  }
+): Promise<{ ok: boolean; order?: PurchaseOrderRow; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start the FastAPI server to save a PO." };
+  }
+  try {
+    const resp = await fetch(apiUrl("/api/po/"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, order: body as PurchaseOrderRow };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function updatePurchaseOrder(
+  token: string | null,
+  poId: number,
+  payload: {
+    supplier_id?: number;
+    status?: "DRAFT" | "PENDING_APPROVAL";
+    notes?: string;
+    expected_date?: string | null;
+    lines?: Array<{
+      item_id?: number | null;
+      ordered_qty: number;
+      unit_price: number;
+      new_item_sku?: string;
+      new_item_name?: string;
+      new_item_category?: string;
+    }>;
+  }
+): Promise<{ ok: boolean; order?: PurchaseOrderRow; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start the FastAPI server to update a PO." };
+  }
+  try {
+    const resp = await fetch(apiUrl(`/api/po/${poId}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, order: body as PurchaseOrderRow };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export async function deleteOrCancelPurchaseOrder(
+  token: string | null,
+  poId: number,
+  hard = false
+): Promise<{ ok: boolean; status?: string; po_number?: string; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start the FastAPI server to delete/cancel a PO." };
+  }
+  try {
+    const resp = await fetch(apiUrl(`/api/po/${poId}${hard ? "?hard=true" : ""}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, status: body.status, po_number: body.po_number };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+
+export interface PoDraftBackupRecord {
+  editing_po_id: number | null;
+  po_number_preview: string;
+  supplier_id: number | null;
+  expected_date: string | null;
+  notes: string;
+  lines: Array<Record<string, unknown>>;
+  updated_at: string;
+}
+
+export async function fetchPoDraftBackup(
+  token: string | null
+): Promise<PoDraftBackupRecord | null> {
+  if (!token) return null;
+  try {
+    const resp = await fetch(apiUrl("/api/po/draft-backup"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      return (data as PoDraftBackupRecord | null) ?? null;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function savePoDraftBackup(
+  token: string | null,
+  payload: Omit<PoDraftBackupRecord, "updated_at">
+): Promise<{ ok: boolean; updated_at?: string }> {
+  if (!token) return { ok: false };
+  try {
+    const resp = await fetch(apiUrl("/api/po/draft-backup"), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as PoDraftBackupRecord;
+      return { ok: true, updated_at: data.updated_at };
+    }
+  } catch {
+    // ignore
+  }
+  return { ok: false };
+}
+
+export async function deletePoDraftBackup(token: string | null): Promise<void> {
+  if (!token) return;
+  try {
+    await fetch(apiUrl("/api/po/draft-backup"), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchGrns(
+  token: string | null,
+  filters?: {
+    po_id?: number;
+    search?: string;
+    date_from?: string;
+    date_to?: string;
+    sort?: "asc" | "desc";
+    limit?: number;
+  }
+): Promise<{ grns: GRNRecord[]; live: boolean }> {
+  if (!token) return { grns: [], live: false };
+  try {
+    const qs = new URLSearchParams();
+    qs.set("limit", String(filters?.limit ?? 200));
+    if (filters?.sort) qs.set("sort", filters.sort);
+    if (filters?.po_id) qs.set("po_id", String(filters.po_id));
+    if (filters?.search?.trim()) qs.set("search", filters.search.trim());
+    if (filters?.date_from) qs.set("date_from", filters.date_from);
+    if (filters?.date_to) qs.set("date_to", filters.date_to);
+    const resp = await fetch(apiUrl(`/api/grn/?${qs.toString()}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      return { grns: (await resp.json()) as GRNRecord[], live: true };
+    }
+  } catch {
+    // ignore
+  }
+  return { grns: [], live: false };
+}
+
+export async function fetchReturnNotes(
+  token: string | null,
+  filters?: {
+    supplier_id?: number;
+    search?: string;
+    date_from?: string;
+    date_to?: string;
+  }
+): Promise<{ returns: ReturnNoteRecord[]; live: boolean }> {
+  if (!token) return { returns: [], live: false };
+  try {
+    const qs = new URLSearchParams();
+    if (filters?.supplier_id) qs.set("supplier_id", String(filters.supplier_id));
+    if (filters?.search?.trim()) qs.set("search", filters.search.trim());
+    if (filters?.date_from) qs.set("date_from", filters.date_from);
+    if (filters?.date_to) qs.set("date_to", filters.date_to);
+    const resp = await fetch(apiUrl(`/api/grn/returns?${qs.toString()}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      return { returns: (await resp.json()) as ReturnNoteRecord[], live: true };
+    }
+  } catch {
+    // ignore
+  }
+  return { returns: [], live: false };
+}
+
+export async function createReturnNote(
+  token: string | null,
+  payload: {
+    supplier_id: number;
+    grn_id?: number | null;
+    reasons: string[];
+    notes?: string;
+    lines: Array<{ item_id: number; returned_qty: number; reasons: string[] }>;
+  }
+): Promise<{ ok: boolean; returnNote?: ReturnNoteRecord; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start FastAPI to record a Return Note." };
+  }
+  try {
+    const resp = await fetch(apiUrl("/api/grn/returns"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, returnNote: body as ReturnNoteRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function createQuickGrn(
+  token: string | null,
+  payload: {
+    supplier_id: number;
+    notes?: string;
+    lines: Array<{
+      item_id?: number | null;
+      received_qty: number;
+      rejected_qty?: number;
+      unit_price?: number;
+      sale_price?: number;
+      extra_prices_json?: ItemPriceTier[];
+      new_item_sku?: string;
+      new_item_name?: string;
+      new_item_category?: string;
+    }>;
+  }
+): Promise<{ ok: boolean; grn?: GRNRecord; errorMessage?: string }> {
+  if (!token) {
+    return { ok: false, errorMessage: "Offline mode — start FastAPI to record a Quick GRN." };
+  }
+  try {
+    const resp = await fetch(apiUrl("/api/grn/quick"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, grn: body as GRNRecord };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function updatePoStatus(
+  token: string | null,
+  poId: number,
+  status: string
+): Promise<{ ok: boolean; order?: PurchaseOrderRow; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/po/${poId}/status`), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ status }),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    return { ok: true, order: body as PurchaseOrderRow };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
 export async function createGrn(
   token: string | null,
   payload: {
     po_id: number;
     notes?: string;
-    lines: Array<{ item_id: number; received_qty: number; rejected_qty: number }>;
+    lines: Array<{
+      item_id: number;
+      received_qty: number;
+      rejected_qty: number;
+      sale_price?: number;
+      extra_prices_json?: ItemPriceTier[];
+    }>;
   }
 ): Promise<{
   ok: boolean;
@@ -945,6 +1648,7 @@ export async function createRbacRole(
   }
 }
 
+
 export async function updateRbacRole(
   token: string | null,
   roleId: number,
@@ -965,6 +1669,7 @@ export async function updateRbacRole(
   }
 }
 
+
 export async function deleteRbacRole(
   token: string | null,
   roleId: number
@@ -983,6 +1688,7 @@ export async function deleteRbacRole(
   }
 }
 
+
 export async function fetchRbacQuotas(
   token: string | null
 ): Promise<{ ok: boolean; quotas?: TenantSeatQuotaSummary; errorMessage?: string }> {
@@ -998,6 +1704,7 @@ export async function fetchRbacQuotas(
     return { ok: false, errorMessage: String(err) };
   }
 }
+
 
 export async function fetchRbacUsers(
   token: string | null
@@ -1046,6 +1753,7 @@ export async function createRbacUser(
   token: string | null,
   payload: {
     username: string;
+    full_name?: string;
     password: string;
     email: string;
     masked_contact: string;
@@ -1067,10 +1775,13 @@ export async function createRbacUser(
   }
 }
 
+
 export async function updateRbacUser(
   token: string | null,
   userId: number,
   payload: {
+    username?: string;
+    full_name?: string;
     email?: string;
     masked_contact?: string;
     password?: string;
@@ -1092,6 +1803,7 @@ export async function updateRbacUser(
   }
 }
 
+
 export async function deleteRbacUser(
   token: string | null,
   userId: number
@@ -1109,6 +1821,7 @@ export async function deleteRbacUser(
     return { ok: false, errorMessage: String(err) };
   }
 }
+
 
 // ---------------------------------------------------------------------------
 // SaaS Storefront Plans, Self-Service Onboarding & Admin Approval
@@ -1237,6 +1950,8 @@ export async function fetchMeProfile(
   ok: boolean;
   status?: number;
   errorMessage?: string;
+  username?: string;
+  full_name?: string | null;
   onboarding_status?: string;
   tenant_status?: string;
   business_name?: string;
@@ -1260,6 +1975,8 @@ export async function fetchMeProfile(
     return {
       ok: true,
       status: resp.status,
+      username: body.username,
+      full_name: body.full_name ?? null,
       onboarding_status: body.onboarding_status || "APPROVED",
       tenant_status: body.tenant_status || "ACTIVE",
       business_name: body.business_name || "",
@@ -1320,6 +2037,7 @@ export async function fetchSaasTenantDetail(
   }
 }
 
+
 export async function decideSaasRegistration(
   token: string | null,
   tenantId: string,
@@ -1347,4 +2065,813 @@ export async function decideSaasRegistration(
   } catch (err) {
     return { ok: false, errorMessage: String(err) };
   }
+}
+
+export async function createSaasTenantAdmin(
+  token: string | null,
+  formData: FormData
+): Promise<{ ok: boolean; tenant?: SaasTenantRegistration; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/saas/tenants"), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, tenant: body as SaasTenantRegistration };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function updateSaasTenantAdmin(
+  token: string | null,
+  tenantId: string,
+  payload: Record<string, unknown>
+): Promise<{ ok: boolean; tenant?: SaasTenantRegistration; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/saas/tenants/${encodeURIComponent(tenantId)}`), {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, tenant: body as SaasTenantRegistration };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function deleteSaasTenantAdmin(
+  token: string | null,
+  tenantId: string
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl(`/api/saas/tenants/${encodeURIComponent(tenantId)}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function uploadSaasPaymentProofAdmin(
+  token: string | null,
+  tenantId: string,
+  formData: FormData
+): Promise<{ ok: boolean; tenant?: SaasTenantRegistration; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(
+      apiUrl(`/api/saas/tenants/${encodeURIComponent(tenantId)}/payment-proof`),
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      }
+    );
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, tenant: body as SaasTenantRegistration };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function approveSaasPaymentAdmin(
+  token: string | null,
+  tenantId: string,
+  payload: { note?: string; extend_months?: number; amount_lkr?: number }
+): Promise<{ ok: boolean; tenant?: SaasTenantRegistration; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(
+      apiUrl(`/api/saas/tenants/${encodeURIComponent(tenantId)}/approve-payment`),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, tenant: body as SaasTenantRegistration };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function fetchMySubscription(
+  token: string | null
+): Promise<{ ok: boolean; subscription?: SaasSubscriptionInfo; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/saas/my-subscription"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, subscription: body as SaasSubscriptionInfo };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+export async function submitMyWhatsappPayment(
+  token: string | null,
+  formData: FormData
+): Promise<{ ok: boolean; tenant?: SaasTenantRegistration; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const resp = await fetch(apiUrl("/api/saas/my-subscription/whatsapp-payment"), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, tenant: body as SaasTenantRegistration };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// HR Module API Helpers (Phase 4)
+// ---------------------------------------------------------------------------
+
+async function hrRequest<T>(
+  token: string | null,
+  path: string,
+  options?: { method?: string; body?: unknown }
+): Promise<{ ok: boolean; data?: T; errorMessage?: string }> {
+  if (!token) return { ok: false, errorMessage: "Offline mode" };
+  try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+    };
+    if (options?.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    const resp = await fetch(apiUrl(path), {
+      method: options?.method || "GET",
+      headers,
+      body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, errorMessage: describeApiError(body, resp.status) };
+    }
+    return { ok: true, data: body as T };
+  } catch (err) {
+    return { ok: false, errorMessage: String(err) };
+  }
+}
+
+function buildQuery(params?: Record<string, string | number | undefined | null>): string {
+  if (!params) return "";
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") {
+      sp.set(k, String(v));
+    }
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
+export async function fetchHREmployees(
+  token: string | null,
+  params?: { department?: string; employment_status?: string; q?: string; page?: number; page_size?: number }
+) {
+  return hrRequest<EmployeeHRProfile[]>(token, `/api/hr/employees${buildQuery(params)}`);
+}
+
+export async function fetchHREmployee(token: string | null, id: number) {
+  return hrRequest<EmployeeHRProfile>(token, `/api/hr/employees/${id}`);
+}
+
+export async function createHREmployee(token: string | null, data: EmployeeHRCreatePayload) {
+  return hrRequest<EmployeeHRProfile>(token, "/api/hr/employees", { method: "POST", body: data });
+}
+
+export async function updateHREmployee(
+  token: string | null,
+  id: number,
+  data: EmployeeHRUpdatePayload
+) {
+  return hrRequest<EmployeeHRProfile>(token, `/api/hr/employees/${id}`, {
+    method: "PUT",
+    body: data,
+  });
+}
+
+export async function deleteHREmployee(token: string | null, id: number) {
+  return hrRequest<EmployeeHRProfile>(token, `/api/hr/employees/${id}`, { method: "DELETE" });
+}
+
+export async function fetchAttendance(
+  token: string | null,
+  params?: {
+    employee_id?: number;
+    date_from?: string;
+    date_to?: string;
+    status?: string;
+    page?: number;
+    page_size?: number;
+  }
+) {
+  return hrRequest<AttendanceRecord[]>(token, `/api/hr/attendance${buildQuery(params)}`);
+}
+
+export async function createAttendance(token: string | null, data: AttendanceCreatePayload) {
+  return hrRequest<AttendanceRecord>(token, "/api/hr/attendance", { method: "POST", body: data });
+}
+
+export async function updateAttendance(
+  token: string | null,
+  id: number,
+  data: AttendanceUpdatePayload
+) {
+  return hrRequest<AttendanceRecord>(token, `/api/hr/attendance/${id}`, {
+    method: "PUT",
+    body: data,
+  });
+}
+
+export async function deleteAttendance(token: string | null, id: number) {
+  return hrRequest<{ status: string; record_id: number }>(token, `/api/hr/attendance/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchAttendanceSummary(
+  token: string | null,
+  month: string,
+  employee_id?: number
+) {
+  return hrRequest<AttendanceSummary[]>(
+    token,
+    `/api/hr/attendance/summary${buildQuery({ month, employee_id })}`
+  );
+}
+
+export async function fetchLeaveRequests(
+  token: string | null,
+  params?: { employee_id?: number; status?: string; page?: number; page_size?: number }
+) {
+  return hrRequest<LeaveRequest[]>(token, `/api/hr/leave${buildQuery(params)}`);
+}
+
+export async function fetchMyLeaveRequests(token: string | null) {
+  return hrRequest<LeaveRequest[]>(token, "/api/hr/leave/my");
+}
+
+export async function createLeaveRequest(token: string | null, data: LeaveRequestCreatePayload) {
+  return hrRequest<LeaveRequest>(token, "/api/hr/leave", { method: "POST", body: data });
+}
+
+export async function decideLeaveRequest(
+  token: string | null,
+  id: number,
+  data: LeaveDecisionPayload
+) {
+  return hrRequest<LeaveRequest>(token, `/api/hr/leave/${id}/decision`, {
+    method: "PUT",
+    body: data,
+  });
+}
+
+export async function cancelLeaveRequest(token: string | null, id: number) {
+  return hrRequest<{ status: string; leave_id: number }>(token, `/api/hr/leave/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchDepartments(token: string | null) {
+  return hrRequest<Department[]>(token, "/api/hr/departments");
+}
+
+export async function createDepartment(token: string | null, data: DepartmentCreatePayload) {
+  return hrRequest<Department>(token, "/api/hr/departments", { method: "POST", body: data });
+}
+
+export async function updateDepartment(
+  token: string | null,
+  id: number,
+  data: DepartmentUpdatePayload
+) {
+  return hrRequest<Department>(token, `/api/hr/departments/${id}`, { method: "PUT", body: data });
+}
+
+// ---------------------------------------------------------------------------
+// Inventory Suite APIs: Stock Movements, Adjustments, Warehouses & Transfers
+// ---------------------------------------------------------------------------
+
+export async function fetchStockMovements(
+  token: string | null,
+  params?: { sku?: string; movement_type?: string; limit?: number }
+) {
+  return hrRequest<StockMovementRecord[]>(
+    token,
+    `/api/stock/movements${buildQuery({
+      sku: params?.sku,
+      movement_type: params?.movement_type && params.movement_type !== "ALL" ? params.movement_type : undefined,
+      limit: params?.limit ?? 200,
+    })}`
+  );
+}
+
+export async function createStockAdjustment(
+  token: string | null,
+  payload: { item_id?: number; sku?: string; qty_change: number; reason_code: string }
+) {
+  return hrRequest<StockMovementRecord>(token, "/api/stock/adjustments", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function fetchWarehouses(token: string | null, search?: string) {
+  return hrRequest<WarehouseRecord[]>(token, `/api/warehouses/${buildQuery({ search })}`);
+}
+
+export async function createWarehouse(
+  token: string | null,
+  payload: {
+    code: string;
+    name: string;
+    address?: string;
+    contact_person?: string;
+    phone?: string;
+    capacity?: number;
+    is_default?: boolean;
+    is_active?: boolean;
+  }
+) {
+  return hrRequest<WarehouseRecord>(token, "/api/warehouses/", { method: "POST", body: payload });
+}
+
+export async function updateWarehouse(
+  token: string | null,
+  warehouseId: number,
+  payload: Partial<{
+    code: string;
+    name: string;
+    address: string;
+    contact_person: string;
+    phone: string;
+    capacity: number;
+    is_default: boolean;
+    is_active: boolean;
+  }>
+) {
+  return hrRequest<WarehouseRecord>(token, `/api/warehouses/${warehouseId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function deleteWarehouse(token: string | null, warehouseId: number) {
+  return hrRequest<{ status: string; warehouse_id: number }>(
+    token,
+    `/api/warehouses/${warehouseId}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function fetchWarehouseStocks(
+  token: string | null,
+  params?: { warehouse_id?: number; search?: string }
+) {
+  return hrRequest<WarehouseStockRow[]>(token, `/api/warehouses/stocks${buildQuery(params)}`);
+}
+
+export async function fetchStockTransfers(token: string | null, limit = 100) {
+  return hrRequest<StockTransferRecord[]>(token, `/api/warehouses/transfers?limit=${limit}`);
+}
+
+export async function createStockTransfer(
+  token: string | null,
+  payload: {
+    from_warehouse_id: number;
+    to_warehouse_id: number;
+    item_id: number;
+    quantity: number;
+    notes?: string;
+  }
+) {
+  return hrRequest<StockTransferRecord>(token, "/api/warehouses/transfers", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Purchasing Suite APIs: Supplier Bills, 3-Way Match Payments & Return Status
+// ---------------------------------------------------------------------------
+
+export async function fetchSupplierBills(
+  token: string | null,
+  params?: { supplier_id?: number; status_filter?: string; search?: string }
+) {
+  return hrRequest<SupplierBillRecord[]>(token, `/api/purchasing/bills${buildQuery(params)}`);
+}
+
+export async function createSupplierBill(
+  token: string | null,
+  payload: {
+    supplier_id: number;
+    po_id?: number | null;
+    grn_id?: number | null;
+    vendor_invoice_ref?: string;
+    issue_date?: string;
+    due_date?: string;
+    subtotal: number;
+    tax_amount?: number;
+    notes?: string;
+    status?: string;
+  }
+) {
+  return hrRequest<SupplierBillRecord>(token, "/api/purchasing/bills", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateSupplierBill(
+  token: string | null,
+  billId: number,
+  payload: Partial<{
+    vendor_invoice_ref: string;
+    issue_date: string;
+    due_date: string;
+    subtotal: number;
+    tax_amount: number;
+    status: string;
+    notes: string;
+  }>
+) {
+  return hrRequest<SupplierBillRecord>(token, `/api/purchasing/bills/${billId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function paySupplierBill(
+  token: string | null,
+  billId: number,
+  payload: { amount: number; payment_method: string; payment_reference?: string }
+) {
+  return hrRequest<SupplierBillRecord>(token, `/api/purchasing/bills/${billId}/pay`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function deleteSupplierBill(token: string | null, billId: number) {
+  return hrRequest<{ status: string; bill_id: number }>(token, `/api/purchasing/bills/${billId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function updateSupplierReturnStatus(
+  token: string | null,
+  returnId: number,
+  payload: { status: string; notes?: string }
+) {
+  return hrRequest<ReturnNoteRecord>(token, `/api/purchasing/returns/${returnId}/status`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sales Suite APIs (Order-to-Cash: Customers, Quotations, Orders, Invoices, Returns)
+// ---------------------------------------------------------------------------
+
+export async function fetchSalesCustomers(
+  token: string | null,
+  params?: { search?: string; customer_type?: string }
+) {
+  return hrRequest<CustomerRecord[]>(token, `/api/sales/customers${buildQuery(params)}`);
+}
+
+export async function createSalesCustomer(
+  token: string | null,
+  payload: {
+    customer_code?: string;
+    name: string;
+    customer_type?: string;
+    contact_person?: string;
+    email?: string;
+    phone?: string;
+    address?: string;
+    tax_id?: string;
+    price_tier?: string;
+    credit_limit?: number;
+    payment_terms_days?: number;
+    is_active?: boolean;
+    notes?: string;
+  }
+) {
+  return hrRequest<CustomerRecord>(token, "/api/sales/customers", { method: "POST", body: payload });
+}
+
+export async function updateSalesCustomer(
+  token: string | null,
+  customerId: number,
+  payload: Partial<{
+    name: string;
+    customer_type: string;
+    contact_person: string;
+    email: string;
+    phone: string;
+    address: string;
+    tax_id: string;
+    price_tier: string;
+    credit_limit: number;
+    payment_terms_days: number;
+    is_active: boolean;
+    notes: string;
+  }>
+) {
+  return hrRequest<CustomerRecord>(token, `/api/sales/customers/${customerId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function deleteSalesCustomer(token: string | null, customerId: number) {
+  return hrRequest<{ status: string; customer_id: number }>(
+    token,
+    `/api/sales/customers/${customerId}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function fetchSalesQuotations(
+  token: string | null,
+  params?: { status_filter?: string; search?: string }
+) {
+  return hrRequest<SalesQuotationRecord[]>(token, `/api/sales/quotations${buildQuery(params)}`);
+}
+
+export async function createSalesQuotation(
+  token: string | null,
+  payload: {
+    customer_id: number;
+    valid_until?: string;
+    discount_pct?: number;
+    tax_pct?: number;
+    status?: string;
+    notes?: string;
+    lines: SalesDocLineInput[];
+  }
+) {
+  return hrRequest<SalesQuotationRecord>(token, "/api/sales/quotations", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateSalesQuotation(
+  token: string | null,
+  quoteId: number,
+  payload: Partial<{
+    customer_id: number;
+    valid_until: string;
+    discount_pct: number;
+    tax_pct: number;
+    status: string;
+    notes: string;
+    lines: SalesDocLineInput[];
+  }>
+) {
+  return hrRequest<SalesQuotationRecord>(token, `/api/sales/quotations/${quoteId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function deleteSalesQuotation(token: string | null, quoteId: number) {
+  return hrRequest<{ status: string; quote_id: number }>(
+    token,
+    `/api/sales/quotations/${quoteId}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function convertQuotationToOrder(token: string | null, quoteId: number) {
+  return hrRequest<SalesOrderRecord>(token, `/api/sales/quotations/${quoteId}/convert-to-order`, {
+    method: "POST",
+  });
+}
+
+export async function fetchSalesOrders(
+  token: string | null,
+  params?: { status_filter?: string; search?: string }
+) {
+  return hrRequest<SalesOrderRecord[]>(token, `/api/sales/orders${buildQuery(params)}`);
+}
+
+export async function createSalesOrder(
+  token: string | null,
+  payload: {
+    customer_id: number;
+    quotation_id?: number | null;
+    warehouse_id?: number | null;
+    delivery_date?: string;
+    shipping_address?: string;
+    discount_pct?: number;
+    tax_pct?: number;
+    status?: string;
+    notes?: string;
+    lines: SalesDocLineInput[];
+  }
+) {
+  return hrRequest<SalesOrderRecord>(token, "/api/sales/orders", { method: "POST", body: payload });
+}
+
+export async function updateSalesOrder(
+  token: string | null,
+  orderId: number,
+  payload: Partial<{
+    customer_id: number;
+    warehouse_id: number | null;
+    delivery_date: string;
+    shipping_address: string;
+    discount_pct: number;
+    tax_pct: number;
+    status: string;
+    notes: string;
+    lines: SalesDocLineInput[];
+  }>
+) {
+  return hrRequest<SalesOrderRecord>(token, `/api/sales/orders/${orderId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function dispatchSalesOrder(token: string | null, orderId: number) {
+  return hrRequest<SalesOrderRecord>(token, `/api/sales/orders/${orderId}/dispatch`, {
+    method: "POST",
+  });
+}
+
+export async function convertOrderToInvoice(token: string | null, orderId: number) {
+  return hrRequest<SalesInvoiceRecord>(token, `/api/sales/orders/${orderId}/convert-to-invoice`, {
+    method: "POST",
+  });
+}
+
+export async function deleteSalesOrder(token: string | null, orderId: number) {
+  return hrRequest<{ status: string; order_id: number }>(token, `/api/sales/orders/${orderId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchSalesInvoices(
+  token: string | null,
+  params?: { status_filter?: string; search?: string }
+) {
+  return hrRequest<SalesInvoiceRecord[]>(token, `/api/sales/invoices${buildQuery(params)}`);
+}
+
+export async function createSalesInvoice(
+  token: string | null,
+  payload: {
+    customer_id: number;
+    order_id?: number | null;
+    issue_date?: string;
+    due_date?: string;
+    discount_pct?: number;
+    tax_pct?: number;
+    status?: string;
+    notes?: string;
+    lines: SalesDocLineInput[];
+  }
+) {
+  return hrRequest<SalesInvoiceRecord>(token, "/api/sales/invoices", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateSalesInvoice(
+  token: string | null,
+  invoiceId: number,
+  payload: Partial<{
+    issue_date: string;
+    due_date: string;
+    status: string;
+    notes: string;
+  }>
+) {
+  return hrRequest<SalesInvoiceRecord>(token, `/api/sales/invoices/${invoiceId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function recordSalesInvoicePayment(
+  token: string | null,
+  invoiceId: number,
+  payload: { amount: number; payment_method: string; payment_reference?: string }
+) {
+  return hrRequest<SalesInvoiceRecord>(token, `/api/sales/invoices/${invoiceId}/record-payment`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function deleteSalesInvoice(token: string | null, invoiceId: number) {
+  return hrRequest<{ status: string; invoice_id: number }>(
+    token,
+    `/api/sales/invoices/${invoiceId}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function fetchCustomerReturns(
+  token: string | null,
+  params?: { status_filter?: string }
+) {
+  return hrRequest<CustomerReturnRecord[]>(token, `/api/sales/returns${buildQuery(params)}`);
+}
+
+export async function createCustomerReturn(
+  token: string | null,
+  payload: {
+    customer_id: number;
+    invoice_id?: number | null;
+    pos_sale_id?: number | null;
+    disposition: "RESTOCK" | "DAMAGED_SCRAP";
+    reason: string;
+    notes?: string;
+    lines: SalesDocLineInput[];
+  }
+) {
+  return hrRequest<CustomerReturnRecord>(token, "/api/sales/returns", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateCustomerReturn(
+  token: string | null,
+  returnId: number,
+  payload: Partial<{
+    disposition: "RESTOCK" | "DAMAGED_SCRAP";
+    reason: string;
+    status: string;
+    notes: string;
+  }>
+) {
+  return hrRequest<CustomerReturnRecord>(token, `/api/sales/returns/${returnId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function approveCustomerReturn(token: string | null, returnId: number) {
+  return hrRequest<CustomerReturnRecord>(token, `/api/sales/returns/${returnId}/approve`, {
+    method: "POST",
+  });
+}
+
+export async function deleteCustomerReturn(token: string | null, returnId: number) {
+  return hrRequest<{ status: string; return_id: number }>(token, `/api/sales/returns/${returnId}`, {
+    method: "DELETE",
+  });
 }

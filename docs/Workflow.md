@@ -1,13 +1,13 @@
-# Zentio ERP — Multi-Agent Architecture & Workflow Specification
+# Zentio ERP — Release 3.0 Multi-Agent Architecture & Workflow Specification
 
 > **Team Neural Drift (SLIIT)** | **Innodata AI Catalyst '26 — University Track**
-> **Architecture:** Deterministic LangGraph Multi-Agent Orchestrator over FastAPI + Async SQLAlchemy 2.0 + Next.js 15 Static Export (`project/web/out/` mounted at `http://localhost:8000`)
+> **Architecture (Release 3.0):** Deterministic LangGraph Multi-Agent Orchestrator (**Nova**, **Pip**, **Atlas**, **Sage**) over FastAPI + 34-Table Async SQLAlchemy 2.0 + Next.js 15 Static Export (`project/web/out/` mounted at `http://localhost:8000`)
 
 ---
 
 ## 1. System & Multi-Agent Architecture
 
-Zentio ERP separates **UI serving**, **role-scoped ERP APIs**, **deterministic orchestration**, **specialized domain agents**, and **guarded tool execution** into five strict layers. Evaluators run a single command (`python project/main.py --seed --serve`) with zero Node.js runtime dependencies: FastAPI serves the pre-compiled Next.js 15 static export from `project/web/out/` alongside all REST and agent endpoints on `http://localhost:8000`.
+Zentio ERP separates **UI serving**, **role-scoped ERP APIs**, **deterministic orchestration**, **specialized domain bots**, **guarded tool execution**, and **multi-tier resilience (10-key LLM pool + 3-tier DB failover)** into strict safety layers. With one command (`python project/main.py --seed --serve`), FastAPI serves the pre-compiled Next.js 15 static export from `project/web/out/` alongside all REST and agent endpoints on `http://localhost:8000`.
 
 ```mermaid
 flowchart TB
@@ -50,7 +50,8 @@ flowchart TB
     end
 
     subgraph DATA["Persistence & Observability"]
-        DB[("SQLite / PostgreSQL (12 Multi-Tenant Tables)")]
+        DB[("3-Tier Failover DB: Neon PostgreSQL -> Local SQLite -> DB_FAIL (34 Multi-Tenant Tables)")]
+        LLM["10-Slot Multi-Provider LLM Pool (key_1..key_10 -> rule_fallback)"]
         KB_DOCS[("project/kb_docs/ (4 Markdown Policy & Schema Guides)")]
         TRACES[("logs/traces.jsonl (Append-Only Audit Telemetry)")]
     end

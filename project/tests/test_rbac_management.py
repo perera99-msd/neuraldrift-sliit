@@ -349,3 +349,124 @@ async def test_base_package_role_seat_quotas_vs_unlimited_platform_owner(
             assert reassign_over.json()["detail"]["code"] == "PLAN_SEAT_LIMIT_REACHED"
     finally:
         await dispose_engine(engine)
+
+
+@pytest.mark.asyncio
+async def test_user_rename_username_full_name_and_fk_safe_delete(tmp_path: Path) -> None:
+    """Verify full user CRUD: creating with full_name, renaming username & full_name, uniqueness validation, and FK-safe delete."""
+    from datetime import date as dt_date
+    from project.erp.models import AttendanceRecord, AttendanceStatus, PODraftBackup
+
+    app, engine, sf = await _make_env(tmp_path / "rbac_user_rename.db")
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            admin_login = await _login(client, "admin1")
+            admin_headers = {"Authorization": f"Bearer {admin_login['access_token']}"}
+
+            # 1. Create user with full_name + username
+            create_resp = await client.post(
+                "/api/rbac/users",
+                headers=admin_headers,
+                json={
+                    "username": "nimal_cashier",
+                    "full_name": "Nimal Perera",
+                    "password": "password123",
+                    "email": "nimal@zentio-erp.io",
+                    "masked_contact": "+94-77-***-2200",
+                    "assigned_role": "Cashier",
+                },
+            )
+            assert create_resp.status_code == 201, create_resp.text
+            created = create_resp.json()
+            assert created["username"] == "nimal_cashier"
+            assert created["full_name"] == "Nimal Perera"
+            user_id = created["id"]
+
+            list_resp = await client.get("/api/rbac/users", headers=admin_headers)
+            assert list_resp.status_code == 200
+            matched = [u for u in list_resp.json()["users"] if u["id"] == user_id]
+            assert len(matched) == 1
+            assert matched[0]["full_name"] == "Nimal Perera"
+
+            # 2. Rename both username and full_name via PUT /api/rbac/users/{id}
+            upd_resp = await client.put(
+                f"/api/rbac/users/{user_id}",
+                headers=admin_headers,
+                json={
+                    "username": "nimal_lead",
+                    "full_name": "Nimal K. Perera",
+                    "email": "nimal.lead@zentio-erp.io",
+                    "assigned_role": "Cashier",
+                },
+            )
+            assert upd_resp.status_code == 200, upd_resp.text
+            updated = upd_resp.json()
+            assert updated["username"] == "nimal_lead"
+            assert updated["full_name"] == "Nimal K. Perera"
+
+            # Old username can no longer log in; new username works and /api/auth/me reflects both
+            old_login = await client.post(
+                "/api/auth/login",
+                json={"username": "nimal_cashier", "password": "password123"},
+            )
+            assert old_login.status_code == 401
+
+            new_login = await _login(client, "nimal_lead")
+            assert new_login["username"] == "nimal_lead"
+            me_resp = await client.get(
+                "/api/auth/me",
+                headers={"Authorization": f"Bearer {new_login['access_token']}"},
+            )
+            assert me_resp.status_code == 200
+            assert me_resp.json()["username"] == "nimal_lead"
+            assert me_resp.json()["full_name"] == "Nimal K. Perera"
+
+            # 3. Duplicate username (case-insensitive) & blank/short username validation
+            dup_resp = await client.put(
+                f"/api/rbac/users/{user_id}",
+                headers=admin_headers,
+                json={"username": "ADMIN1"},
+            )
+            assert dup_resp.status_code == 409
+            assert dup_resp.json()["detail"]["error_code"] == "USERNAME_EXISTS"
+
+            bad_resp = await client.put(
+                f"/api/rbac/users/{user_id}",
+                headers=admin_headers,
+                json={"username": "  x  "},
+            )
+            assert bad_resp.status_code == 422
+            assert bad_resp.json()["detail"]["error_code"] == "INVALID_USERNAME"
+
+            # 4. FK-safe delete when user owns PODraftBackup & recorded AttendanceRecord
+            async with sf() as session:
+                session.add(
+                    PODraftBackup(
+                        tenant_id="tenant_demo",
+                        employee_id=user_id,
+                        po_number_preview="PO-DRAFT-1",
+                        lines_json=[],
+                    )
+                )
+                session.add(
+                    AttendanceRecord(
+                        tenant_id="tenant_demo",
+                        employee_id=user_id,
+                        date=dt_date(2026, 11, 28),
+                        status=AttendanceStatus.PRESENT,
+                        recorded_by=user_id,
+                    )
+                )
+                await session.commit()
+
+            del_resp = await client.delete(
+                f"/api/rbac/users/{user_id}",
+                headers=admin_headers,
+            )
+            assert del_resp.status_code == 200, del_resp.text
+            assert del_resp.json()["status"] == "deleted"
+    finally:
+        await dispose_engine(engine)
