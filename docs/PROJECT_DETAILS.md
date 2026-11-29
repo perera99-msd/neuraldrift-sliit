@@ -30,7 +30,7 @@ Deploying a single monolithic LLM agent over an ERP database creates three sever
 
 ## 2. Technical Stack & Third-Party Dependencies
 
-All dependencies are open-source and pinned in `project/requirements.txt` (22 packages verified via automated import audit):
+All dependencies are open-source and pinned in `project/requirements.txt` (23 packages verified via automated import audit):
 
 | Layer | Technology / Package | License | Role in Zentio ERP |
 |:--|:--|:--|:--|
@@ -56,7 +56,7 @@ In full compliance with **Innodata AI Catalyst '26 Rule 03 (Mandatory Disclosure
 
 | Platform / IDE | Models Used | Scope of Assistance |
 |:--|:--|:--|
-| **Google Antigravity IDE** | `Gemini 4 Neon` (High / Extra High / Medium), `Gemini 4 Carbon`, `Gemini 4 Argon`, `Gemini 3.8 Flash`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `GPT-OSS 120B` | Scaffolding, ERP core ORM/routers, SQLGlot guard, analytics & dry-run action tools, LangGraph orchestrator & tri-agent modules, Single-Agent baseline, 90-case benchmark harness & S5 scalability runner, Next.js 15 UI components, pytest suites (`355` tests), and documentation/Mermaid diagrams |
+| **Google Antigravity IDE** | `Gemini 4 Neon` (High / Extra High / Medium), `Gemini 4 Carbon`, `Gemini 4 Argon`, `Gemini 3.8 Flash`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `GPT-OSS 120B` | Scaffolding, ERP core ORM/routers, SQLGlot guard, analytics & dry-run action tools, LangGraph orchestrator & tri-agent modules, Single-Agent baseline, 90-case benchmark harness & S5 scalability runner, Next.js 15 UI components, pytest suites (`455` tests), and documentation/Mermaid diagrams |
 | **Anthropic Claude** | `Claude` | Early Phase 1 proposal drafting support (`docs/Proposal.docx`) |
 | **Google Gemini** | `Gemini` | Master development plan, architecture blueprint, and sprint task breakdown |
 | **VS Code + GitHub Copilot** | `GitHub Copilot` | Minor inline editor completions and formatting where applicable |
