@@ -269,19 +269,32 @@ npm --prefix project/web run build                         # Optional: rebuild N
 
 ---
 
-## 7. Repository Structure & Release 3.0 Status
+## 7. Free Cloud Deployment & GitHub Actions CI/CD
+
+Zentio ERP is engineered for **$0/month free-tier cloud hosting** via a single-port multi-stage [`Dockerfile`](Dockerfile) (Port `8000`) and automated CI/CD:
+
+- **Automated CI/CD ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)):** Runs all **455 backend Pytest checks**, the **Next.js 15 static export build**, and the **locked 90-case benchmark SHA-256 integrity gate** on every push/PR, followed by an optional secret-gated Render deploy hook on `main`.
+- **Render Free Blueprint ([`render.yaml`](render.yaml)):** 1-click free Docker Web Service (`plan: free`, `healthCheckPath: /api/health`) paired with **Neon Serverless PostgreSQL (Free Tier)** as Tier-1 DB and automatic SQLite Tier-2 failover.
+- **Step-by-Step Guide ([`docs/FREE_CLOUD_DEPLOYMENT.md`](docs/FREE_CLOUD_DEPLOYMENT.md)):** Full walkthrough for **Render Free + Neon**, **Azure for Students**, and **Vercel Hobby** notes (including handling Render's 15-min cold start before live demos).
+
+---
+
+## 8. Repository Structure & Release 3.0 Status
 
 ```text
 neuraldrift-sliit/
+├── .github/workflows/ci-cd.yml  # Free GitHub Actions CI/CD (tests, Next.js build, SHA-256 lock, Render hook)
 ├── .env.example                 # Non-secret env template (DB failover, 10 LLM slots, SMTP, WhatsApp/PayHere)
 ├── Dockerfile                   # Multi-stage single-port production container (Next.js static + FastAPI)
+├── render.yaml                  # Render Free Web Service blueprint (plan: free, /api/health)
 ├── README.md                    # Release 3.0 overview, screenshots, flowcharts & quickstart
 ├── project-demo.mp4             # 5–10 min walkthrough demonstration video (H.264/AAC, <= 100 MB)
 ├── docs/
 │   ├── Proposal.docx            # Initial architecture proposal
 │   ├── Workflow.md              # Multi-agent architecture & Mermaid W1/W2/W3/failover diagrams
 │   ├── PROJECT_DETAILS.md       # Technical specifications, dependencies, Rule 03 AI disclosures & roadmap
-│   └── ARCHITECTURE.md          # Complete system architecture, 34-table ERD, Docker & CI/CD blueprint
+│   ├── ARCHITECTURE.md          # Complete system architecture, 34-table ERD, Docker & CI/CD blueprint
+│   └── FREE_CLOUD_DEPLOYMENT.md # 100% free deployment guide (Render + Neon, Azure for Students, Vercel note)
 └── project/
     ├── main.py                  # Universal CLI (--seed, --serve, --demo, --benchmark, --s5)
     ├── config.py                # Pydantic Settings (DB failover, 10 LLM pools, billing, thresholds)
