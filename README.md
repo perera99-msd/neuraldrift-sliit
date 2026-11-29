@@ -1,10 +1,10 @@
 <div align="center">
 
-# Zentio ERP — Release 3.0
+# Zentio ERP — Release 3.1
 
 **Deterministic Multi-Agent AI Operating System & Multi-Tenant SaaS ERP for Modern Retail**
 
-[![Release](https://img.shields.io/badge/Release-v3.0-4F46E5?style=flat-square)](#)
+[![Release](https://img.shields.io/badge/Release-v3.1.0-4F46E5?style=flat-square)](#)
 [![Track](https://img.shields.io/badge/Innodata_AI_Catalyst_'26-Team_Neural_Drift_(SLIIT)-0F766E?style=flat-square)](#)
 [![Tests](https://img.shields.io/badge/Pytest-455_Passed-16A34A?style=flat-square)](#5-benchmarks-scalability--test-verification)
 [![Database](https://img.shields.io/badge/ORM-34_Multi--Tenant_Tables-2563EB?style=flat-square)](#3-full-erp--multi-tenant-saas-capabilities)
@@ -19,7 +19,7 @@
 
 ## Executive Summary
 
-**Zentio ERP (Release 3.0)** unifies a complete **34-table multi-tenant retail ERP** with a **guarded, deterministic LangGraph Multi-Agent AI Team** (**Nova**, **Pip**, **Atlas**, and **Sage**). Every AI action is constrained by **5-tier Role-Based Access Control (RBAC)**, **SQLGlot AST read-only SQL rewriting**, **Human-in-the-Loop (HITL) dry-run approval gates**, a **10-slot multi-provider LLM API failover chain**, and a **3-tier database failover engine** (`Neon PostgreSQL -> Local SQLite -> Safe DB_FAIL`).
+**Zentio ERP (Release 3.1)** unifies a complete **34-table multi-tenant retail ERP** with a **guarded, deterministic LangGraph Multi-Agent AI Team** (**Nova**, **Pip**, **Atlas**, and **Sage**). Every AI action is constrained by **5-tier Role-Based Access Control (RBAC)**, **SQLGlot AST read-only SQL rewriting**, **Human-in-the-Loop (HITL) dry-run approval gates**, a **10-slot multi-provider LLM API failover chain**, and a **3-tier database failover engine** (`Neon PostgreSQL -> Local SQLite -> Safe DB_FAIL`).
 
 ### What's New in Release 3.0
 - 🤖 **Bot-First AI Store Team Showcase:** Non-technical, character-driven workspaces (`Meet the Bots`, `Work With a Bot`, `Watch Bots Team Up`, and `Why a Team Beats 1 Bot` live comparison) powered by **Nova**, **Pip**, **Atlas**, and **Sage**.
@@ -320,3 +320,35 @@ neuraldrift-sliit/
 ---
 
 **Team Neural Drift (SLIIT):** Sanchana Perera (`perera99-msd`) · Kavindu Malshan (`kavizzz03`) · Dineth Peiris (`dinethnethsara24`) · Nethupa Dalugoda (`Nethupa05`)
+
+---
+
+## Release 3.1 (`v3.1.0`) — Live Production & Demo Deployment Showcase
+
+Release 3.1's deployment showcase is based on verified `main` commit [`f124e35`](https://github.com/perera99-msd/neuraldrift-sliit/commit/f124e35). At verification, both cloud deployments reported `status=ok`, `database.connected=true`, and Neon PostgreSQL `18.7`; both storefronts and OpenAPI pages returned HTTP 200.
+
+### Live Deployment URLs
+
+| Environment | Purpose | Live URL |
+| :--- | :--- | :--- |
+| **Azure Container Apps (Web & API)** | Primary cloud container (`East Asia`, `ZentioERP-RG`, port `8000`) | [Web & API](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/) |
+| **Azure Health Telemetry** | Live DB, LLM failover chain, and runtime diagnostics | [Health check](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/api/health) |
+| **Azure OpenAPI Docs** | Interactive FastAPI Swagger UI | [OpenAPI docs](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/docs) |
+| **Render Web Service (Web & API)** | Secondary cloud production host | [Web & API](https://zentio-erp.onrender.com/) |
+| **Render Health Telemetry** | Live DB, LLM failover chain, and runtime diagnostics | [Health check](https://zentio-erp.onrender.com/api/health) |
+| **Render OpenAPI Docs** | Interactive FastAPI Swagger UI | [OpenAPI docs](https://zentio-erp.onrender.com/docs) |
+| **Docker Hub Registry** | Public multi-stage container image (`latest` and commit-SHA tags) | [dimalshxperera/zentio-erp](https://hub.docker.com/r/dimalshxperera/zentio-erp) |
+
+Azure runs the `zentio-erp` Container App in resource group `ZentioERP-RG`, in East Asia, listening on `0.0.0.0:8000`. The Azure deployment workflow authenticates through the Microsoft Entra ID service principal `zentio-erp-github-cd`.
+
+### End-to-End Dockerized CI/CD & Cloud Architecture
+
+- **Multi-stage container build ([`Dockerfile`](Dockerfile)):** Stage 1 uses `node:20-alpine` to build the Next.js static export in `project/web/out`. Stage 2 uses `python:3.11-slim`, installs `project/requirements.txt`, and serves the FastAPI backend and static UI from one container via Uvicorn.
+- **Automated CI/CD (GitHub Actions):**
+  - [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) runs backend pytest and import checks, the Next.js static export build, and the locked 90-case benchmark SHA-256 gate (`56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`). On `main`, it also triggers the Render deploy hook when configured.
+  - [`.github/workflows/deploy-azure.yml`](.github/workflows/deploy-azure.yml) builds and pushes `dimalshxperera/zentio-erp:<sha>` and `:latest` to Docker Hub, authenticates to Azure, then updates Container App `zentio-erp` in `ZentioERP-RG`.
+- **3-tier database failover (`neon -> local -> db_fail`):** Neon PostgreSQL 18.7 is the primary database (`ep-curly-snow-bijdyhzv-pooler.c-5.ap-southeast-1.aws.neon.tech`, database `neondb`). If it is unavailable, the application can fail over to local SQLite (`sqlite+aiosqlite:///./zentio.db`); `DB_FAIL` is the final safe-failure state.
+- **10-slot multi-key LLM failover:** Both live health endpoints report `LIVE_MULTI_KEY_FAILOVER`, `provider_round_robin`, `models_per_key=2`, and `deterministic_rules` as the final fallback. Configured free-tier pools include Google Gemini (`gemini/gemini-3.5-flash-lite`), Groq (`groq/openai/gpt-oss-120b`, `groq/qwen/qwen3.8-27b`), and OpenRouter (`openrouter/nvidia/nemotron-3.5-lightning:free`).
+- **Core ERP and guarded agents:** Multi-tenant POS checkout, inventory and warehouse stock movements, purchasing and GRN approval workflows, SQLGlot AST-guarded read-only queries, Pandas/SciPy analytics, Rank-BM25 knowledge retrieval, and the Sage Help Agent.
+
+The Render blueprint currently configures `PORT=8000`; the service is configured to auto-deploy from `main`, with the GitHub Actions deploy hook as an additional trigger.
