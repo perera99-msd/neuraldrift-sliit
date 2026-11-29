@@ -1,0 +1,140 @@
+name: Zentio ERP — Free CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "20"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Job 1: Backend Automated Test Suite & Syntax/Import Verification
+  # ---------------------------------------------------------------------------
+  backend-test:
+    name: Backend Tests & Import Check
+    runs-on: ubuntu-latest
+    env:
+      DISABLE_LIVE_LLM: "1"
+      LOGIN_EMAIL_ENABLED: "false"
+      DB_FAILOVER_ENABLED: "true"
+      NEON_DATABASE_URL: ""
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: project/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r project/requirements.txt pytest
+
+      - name: Syntax and import verification
+        run: |
+          python -m py_compile project/main.py project/erp/app.py
+          python -c "import project.main, project.erp.app; print('Core imports verified OK')"
+
+      - name: Run full Pytest suite
+        run: |
+          python -m pytest project/tests -q -p no:cacheprovider
+
+  # ---------------------------------------------------------------------------
+  # Job 2: Next.js 15 Frontend Build & Static Export Check (project/web/out/)
+  # ---------------------------------------------------------------------------
+  frontend-build:
+    name: Frontend Build & Static Export
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+          cache-dependency-path: project/web/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: project/web
+        run: npm ci
+
+      - name: Build static export
+        working-directory: project/web
+        run: npm run build
+
+      - name: Verify static export artifact exists
+        run: |
+          test -f project/web/out/index.html
+          echo "Verified project/web/out/index.html generated successfully."
+
+  # ---------------------------------------------------------------------------
+  # Job 3: Locked 90-Case Benchmark SHA-256 Integrity Gate
+  # ---------------------------------------------------------------------------
+  benchmark-lock:
+    name: Locked 90-Case Benchmark SHA-256 Gate
+    needs: [ backend-test, frontend-build ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: project/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r project/requirements.txt
+
+      - name: Verify 90-case benchmark SHA-256 fingerprint
+        run: |
+          python -c "
+          from project.benchmarks.scorer import suite_fingerprint
+          expected = '56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e'
+          actual = suite_fingerprint()
+          assert actual == expected, f'Benchmark SHA-256 mismatch: {actual} != {expected}'
+          print('Benchmark SHA-256 lock verified:', actual)
+          "
+
+  # ---------------------------------------------------------------------------
+  # Job 4: Free Render Deploy Hook Trigger (Optional, Secret-Gated)
+  # ---------------------------------------------------------------------------
+  # Triggers Render Free Web Service deploy on push to main (or workflow_dispatch)
+  # after all tests, static build, and benchmark lock gates pass.
+  # To also auto-deploy from develop, add: || github.ref == 'refs/heads/develop'
+  render-deploy:
+    name: Trigger Free Render Deploy Hook
+    needs: [ benchmark-lock ]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    steps:
+      - name: Trigger Render Free Web Service webhook (if configured)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "Triggering Render Free deploy hook..."
+            curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+            echo ""
+            echo "Render deploy hook triggered successfully."
+          else
+            echo "RENDER_DEPLOY_HOOK_URL not set; skipping webhook trigger"
+          fi
