@@ -3,23 +3,27 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  BarChart3,
+  ArrowLeftRight,
   Boxes,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  ClipboardCheck,
   Edit3,
   PackageCheck,
   PackageX,
   Plus,
+  Printer,
   RefreshCw,
   Search,
+  Tags,
   Trash2,
   Wallet,
+  Warehouse,
   X,
 } from "lucide-react";
-import { CategoryRecord, ERPItem, ItemPriceTier, Role } from "@/types/erp";
+import { CategoryRecord, ERPItem, ItemPriceTier, Role, TabId } from "@/types/erp";
 import { canRoleViewCost } from "@/lib/demoData";
 import {
   createPoCategory,
@@ -31,8 +35,6 @@ import {
 } from "@/lib/api";
 import { stockStatus } from "@/components/DashboardOverview";
 import { formatCurrency } from "@/lib/format";
-import { GrnWorkspace } from "@/components/GrnWorkspace";
-import { QualityReturnsWorkspace } from "@/components/QualityReturnsWorkspace";
 
 interface InventoryGrnProps {
   role: Role;
@@ -42,6 +44,7 @@ interface InventoryGrnProps {
   items: ERPItem[];
   onWorkflowCompleted?: () => Promise<void> | void;
   onAskCopilot: (prompt: string) => void;
+  onOpenTab?: (tab: TabId) => void;
 }
 
 interface PieSlice {
@@ -193,15 +196,13 @@ function PieChartCard({
 export function InventoryGrn({
   role,
   token,
-  isOnline,
   isOnboardingLocked = false,
   items,
   onWorkflowCompleted,
-  onAskCopilot,
+  onOpenTab,
 }: InventoryGrnProps) {
   const showCost = canRoleViewCost(role);
 
-  const [sectionTab, setSectionTab] = useState<"stock" | "grn" | "qc">("stock");
   const [stock, setStock] = useState<ERPItem[]>(items);
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
@@ -417,45 +418,57 @@ export function InventoryGrn({
 
   return (
     <div className="space-y-4">
-      {/* Top Section Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+      {/* Connected Inventory & Procurement Quick-Flow Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-2.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSectionTab("stock")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              sectionTab === "stock"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5" />
-            Stock Overview &amp; Analytics
-          </button>
-          <button
-            type="button"
-            onClick={() => setSectionTab("grn")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              sectionTab === "grn"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <PackageCheck className="h-3.5 w-3.5" />
-            GRN Receiving &amp; Quick GRN
-          </button>
-          <button
-            type="button"
-            onClick={() => setSectionTab("qc")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              sectionTab === "qc"
-                ? "bg-rose-700 text-white shadow-sm"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            Quality Check &amp; Returns
-          </button>
+          <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#EEF2FF] px-3.5 py-2 text-xs font-bold text-[#4F46E5] ring-1 ring-indigo-200">
+            <Boxes className="h-3.5 w-3.5" />
+            Products Catalog
+          </span>
+          {onOpenTab && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenTab("inv_movements")}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5 text-slate-400" />
+                Movements &amp; Adjustments
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTab("inv_warehouses")}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Warehouse className="h-3.5 w-3.5 text-slate-400" />
+                Warehouses
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTab("inv_categories")}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Tags className="h-3.5 w-3.5 text-slate-400" />
+                Categories
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTab("stickers")}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Printer className="h-3.5 w-3.5 text-slate-400" />
+                Sticker Printer
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTab("approvals")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-xs font-semibold text-[#4F46E5] transition hover:bg-indigo-100/80"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5" />
+                Draft Reorder PO
+              </button>
+            </>
+          )}
         </div>
 
         <button
@@ -465,37 +478,11 @@ export function InventoryGrn({
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loadingStock ? "animate-spin" : ""}`} />
-          Refresh Stock
+          Refresh Catalog
         </button>
       </div>
 
-      {sectionTab === "qc" ? (
-        <QualityReturnsWorkspace
-          role={role}
-          token={token}
-          isOnline={isOnline}
-          isOnboardingLocked={isOnboardingLocked}
-          items={stock}
-          onRefreshAll={async () => {
-            await loadStock();
-            if (onWorkflowCompleted) await onWorkflowCompleted();
-          }}
-        />
-      ) : sectionTab === "grn" ? (
-        <GrnWorkspace
-          role={role}
-          token={token}
-          isOnline={isOnline}
-          isOnboardingLocked={isOnboardingLocked}
-          items={stock}
-          onRefreshAll={async () => {
-            await loadStock();
-            if (onWorkflowCompleted) await onWorkflowCompleted();
-          }}
-          onAskCopilot={onAskCopilot}
-        />
-      ) : (
-        <div className="space-y-4">
+      <div className="space-y-4">
           {/* KPI Summary Cards */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -531,7 +518,7 @@ export function InventoryGrn({
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs col-span-2 lg:col-span-1">
               <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
                 <span>{showCost ? "COST VALUE" : "RETAIL VALUE"}</span>
-                <Wallet className="h-4 w-4 text-sky-500" />
+                <Wallet className="h-4 w-4 text-indigo-600" />
               </div>
               <div className="mt-1.5 truncate text-lg font-extrabold text-slate-900">
                 {formatCurrency(metrics.totalValue)}
@@ -779,8 +766,7 @@ export function InventoryGrn({
               </div>
             </div>
           </section>
-        </div>
-      )}
+      </div>
 
       {/* Add / Edit Item Modal */}
       {itemModalOpen && (

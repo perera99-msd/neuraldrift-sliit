@@ -10,7 +10,7 @@ import {
   ShieldAlert,
   XCircle,
 } from "lucide-react";
-import { ApprovalItem, ERPItem, Role } from "@/types/erp";
+import { ApprovalItem, ERPItem, Role, TabId } from "@/types/erp";
 import { decideApproval, fetchApprovals, resumeAgentCase } from "@/lib/api";
 import { RoleBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
 import { PurchaseOrderWorkspace } from "@/components/PurchaseOrderWorkspace";
@@ -28,6 +28,7 @@ interface ApprovalQueueProps {
   approvals: ApprovalItem[];
   onApprovalsChange: (next: ApprovalItem[]) => void;
   onRefreshAll?: () => Promise<void> | void;
+  onOpenTab?: (tab: TabId) => void;
 }
 
 const PO_COST_THRESHOLD = 1000.0;
@@ -73,6 +74,7 @@ export function ApprovalQueue({
   approvals,
   onApprovalsChange,
   onRefreshAll,
+  onOpenTab,
 }: ApprovalQueueProps) {
   const [sectionTab, setSectionTab] = useState<"po" | "approvals">("po");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL");
@@ -215,6 +217,31 @@ export function ApprovalQueue({
               {pendingCount}
             </span>
           </button>
+          {onOpenTab && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenTab("purchasing_grn")}
+                className="rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                Goods Receiving (GRN) →
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTab("purchasing_bills")}
+                className="rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                Supplier Bills →
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTab("purchasing_suppliers")}
+                className="rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                Suppliers →
+              </button>
+            </>
+          )}
         </div>
       </div>
 

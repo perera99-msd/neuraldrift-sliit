@@ -969,7 +969,7 @@ export function GrnWorkspace({
                 onClick={() => onAskCopilot("Explain the 5% GRN over-receipt tolerance policy (W2).")}
                 className="underline font-semibold"
               >
-                Ask AI Copilot
+                Ask Sage (Support Bot)
               </button>
             )}
             <button type="button" onClick={() => setFeedback(null)} className="underline">

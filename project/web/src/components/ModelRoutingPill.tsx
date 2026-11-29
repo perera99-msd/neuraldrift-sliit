@@ -34,7 +34,7 @@ export function ModelRoutingPill({
       <span
         className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ring-1 ${
           isRules
-            ? "bg-orange-50 text-orange-800 ring-orange-200"
+            ? "bg-amber-50 text-amber-800 ring-amber-200"
             : "bg-indigo-50 text-indigo-800 ring-indigo-200"
         }`}
         title={isRules ? "Deterministic rule fallback (no live LLM call)" : "Live LLM routing"}

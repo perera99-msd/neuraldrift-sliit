@@ -4,22 +4,29 @@ import React, { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Lock, RefreshCw } from "lucide-react";
 import { ApprovalQueue } from "@/components/ApprovalQueue";
+import { AiAgentsHub } from "@/components/AiAgentsHub";
 import { AiCopilotDrawer, PendingPrompt } from "@/components/AiCopilotDrawer";
 import { BrandMark } from "@/components/BrandMark";
 import { DashboardOverview } from "@/components/DashboardOverview";
 import { HRModule } from "@/components/HRModule";
 import { InventoryGrn } from "@/components/InventoryGrn";
+import { InventorySuiteWorkspace } from "@/components/InventorySuiteWorkspace";
 import { LoginPortal } from "@/components/LoginPortal";
 import { PosScreen } from "@/components/PosScreen";
+import { PurchasingSuiteWorkspace } from "@/components/PurchasingSuiteWorkspace";
 import { ReportsWorkspace } from "@/components/ReportsWorkspace";
 import { RoleAccessManager } from "@/components/RoleAccessManager";
 import { SaasLandingView } from "@/components/SaasLandingView";
 import { SaasOnboardingForm } from "@/components/SaasOnboardingForm";
 import { SaasTenantsConsole } from "@/components/SaasTenantsConsole";
+import { SalesSuiteWorkspace } from "@/components/SalesSuiteWorkspace";
 import { SidebarNav } from "@/components/SidebarNav";
 import { StickerPrinterWorkspace } from "@/components/StickerPrinterWorkspace";
+import { SupportAgentLauncher } from "@/components/SupportAgentLauncher";
 import { SystemDiagnosticsPanel } from "@/components/SystemDiagnosticsPanel";
+import { TenantSettingsWorkspace } from "@/components/TenantSettingsWorkspace";
 import { TopHeader } from "@/components/TopHeader";
+import { resolveAgentAccess } from "@/components/agents/botPersonas";
 import {
   ApprovalItem,
   AuthSession,
@@ -109,6 +116,8 @@ export default function ZentioWorkspacePage() {
               const merged: AuthSession = prof.ok
                 ? {
                     ...saved,
+                    username: prof.username || saved.username,
+                    full_name: prof.full_name ?? saved.full_name ?? null,
                     onboarding_status: prof.onboarding_status || saved.onboarding_status || "APPROVED",
                     tenant_status: prof.tenant_status || saved.tenant_status || "ACTIVE",
                     business_name: prof.business_name ?? saved.business_name,
@@ -278,8 +287,22 @@ export default function ZentioWorkspacePage() {
       const meta = ROLE_DIRECTORY.find((r) => r.role === role);
       if (!meta) return;
       if (!session.online) {
-        setSession({ ...session, role, username: meta.username });
-        if (role !== "Admin" && (activeTab === "rbac" || activeTab === "saas_tenants")) {
+        const nextAccess = resolveAgentAccess(
+          role,
+          undefined,
+          role === "Admin" && session.tenantId === DEFAULT_TENANT_ID
+        );
+        setSession({
+          ...session,
+          role,
+          assignedRole: role,
+          permissions: undefined,
+          username: meta.username,
+        });
+        if (role !== "Admin" && (activeTab === "rbac" || activeTab === "saas_tenants" || activeTab === "traces")) {
+          setActiveTab("dashboard");
+        }
+        if (!nextAccess.canViewHub && activeTab === "ai_agents") {
           setActiveTab("dashboard");
         }
         if (role !== "Admin" && role !== "Manager" && activeTab === "hr") {
@@ -292,7 +315,20 @@ export default function ZentioWorkspacePage() {
       setRoleSwitching(false);
       if (res.ok && res.session) {
         setSession(res.session);
-        if (res.session.role !== "Admin" && (activeTab === "rbac" || activeTab === "saas_tenants")) {
+        const nextIsPlatformAdmin =
+          res.session.role === "Admin" && res.session.tenantId === DEFAULT_TENANT_ID;
+        const nextAccess = resolveAgentAccess(
+          res.session.role,
+          res.session.permissions,
+          nextIsPlatformAdmin
+        );
+        if (res.session.role !== "Admin" && activeTab === "rbac") {
+          setActiveTab("dashboard");
+        }
+        if (!nextIsPlatformAdmin && (activeTab === "saas_tenants" || activeTab === "traces")) {
+          setActiveTab("dashboard");
+        }
+        if (!nextAccess.canViewHub && activeTab === "ai_agents") {
           setActiveTab("dashboard");
         }
         if (
@@ -432,6 +468,7 @@ export default function ZentioWorkspacePage() {
   const defaultTenantId =
     health?.runtime?.default_tenant_id || health?.default_tenant_id || DEFAULT_TENANT_ID;
   const isPlatformAdmin = session.role === "Admin" && session.tenantId === defaultTenantId;
+  const agentAccess = resolveAgentAccess(session.role, session.permissions, isPlatformAdmin);
 
   const isPosFullscreen = activeTab === "pos" && posFullView;
 
@@ -473,10 +510,14 @@ export default function ZentioWorkspacePage() {
           <TopHeader
             activeTab={activeTab}
             tenantId={session.tenantId}
+            token={session.token}
+            items={items}
             workspaceName={workspaceName}
             health={health}
             lastLlm={lastLlm}
             activeRole={session.role}
+            permissions={session.permissions}
+            isPlatformAdmin={isPlatformAdmin}
             canSwitchRole={(demoMode || !session.online) && session.tenantId === defaultTenantId}
             onSwitchRole={(r) => void handleSwitchRole(r)}
             roleSwitching={roleSwitching}
@@ -484,6 +525,9 @@ export default function ZentioWorkspacePage() {
             isOnboardingLocked={isOnboardingLocked}
             copilotOpen={copilotOpen}
             onToggleCopilot={() => setCopilotOpen((v) => !v)}
+            onOpenAiAgents={() => setActiveTab("ai_agents")}
+            onOpenTab={setActiveTab}
+            onAskSupport={handleAskCopilot}
             onOpenMobileNav={() => setMobileNav(true)}
           />
         )}
@@ -575,187 +619,323 @@ export default function ZentioWorkspacePage() {
             const TAB_TASKS: Record<TabId, string[]> = {
               dashboard: ["dashboard:view"],
               pos: ["pos:checkout", "pos:void_sale", "pos:view_sales", "pos:agent"],
-              inventory: ["inventory:view", "inventory:grn_receive", "inventory:adjust_stock", "inventory:edit_items", "inventory:returns"],
+              sales_customers: ["sales:view", "sales:manage_customers", "pos:checkout"],
+              sales_quotations: ["sales:view", "sales:manage_quotations", "pos:checkout"],
+              sales_orders: ["sales:view", "sales:manage_orders"],
+              sales_invoices: ["sales:view", "sales:manage_invoices"],
+              sales_returns: ["sales:view", "sales:manage_returns"],
               approvals: ["po:view", "po:create", "po:approve"],
+              purchasing_grn: ["inventory:grn_receive", "po:view"],
+              purchasing_suppliers: ["po:view", "po:create", "purchasing:manage_suppliers"],
+              purchasing_bills: ["po:create", "po:approve", "purchasing:manage_bills"],
+              purchasing_returns: ["inventory:returns", "inventory:grn_receive", "po:create"],
+              inventory: ["inventory:view", "inventory:edit_items"],
+              inv_movements: ["inventory:view", "inventory:adjust_stock", "inventory:grn_receive"],
+              inv_warehouses: ["inventory:view", "inventory:manage_warehouses"],
+              inv_categories: ["inventory:view", "inventory:edit_items", "inventory:manage_categories"],
               hr: ["hr:view_employees", "hr:manage_attendance", "hr:approve_leave"],
-              stickers: ["stickers:print"],
+              stickers: ["stickers:print", "inventory:view"],
               reports: ["reports:view"],
+              ai_agents: ["agents:hub_view"],
               traces: ["traces:view"],
               rbac: ["rbac:manage_roles", "rbac:manage_users"],
+              settings: [],
               saas_tenants: [],
             };
             const perms = Array.isArray(session.permissions) ? session.permissions : null;
             const req = TAB_TASKS[activeTab] || [];
             const allowed =
-              activeTab === "saas_tenants"
+              activeTab === "saas_tenants" || activeTab === "traces"
                 ? isPlatformAdmin
-                : activeTab === "hr" && (session.role === "Manager" || session.role === "Admin")
-                  ? true
-                  : !perms || req.some((t) => perms.includes(t));
+                : activeTab === "settings"
+                  ? !isPlatformAdmin
+                  : activeTab === "ai_agents"
+                  ? agentAccess.canViewHub
+                  : activeTab === "rbac"
+                    ? session.role === "Admin" || Boolean(perms && req.some((t) => perms.includes(t)))
+                    : activeTab === "hr" && (session.role === "Manager" || session.role === "Admin")
+                      ? true
+                      : req.length === 0
+                        ? true
+                        : !perms || req.some((t) => perms.includes(t));
             if (!allowed) {
               return (
                 <div className="mx-auto my-8 max-w-lg rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center shadow-xs">
                   <Lock className="mx-auto h-8 w-8 text-rose-500" />
                   <h3 className="mt-2 text-sm font-bold text-rose-900">Access Restricted by Role</h3>
                   <p className="mt-1 text-xs text-rose-700">
-                    Your current role ({session.assignedRole || session.role}) has not been assigned permission to access this module.
+                    Your current role ({session.assignedRole || session.role}) does not have permission to open this workspace.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("dashboard")}
+                    className="mt-4 inline-flex h-8 items-center rounded-xl bg-rose-600 px-3.5 text-xs font-bold text-white transition hover:bg-rose-700"
+                  >
+                    Return to Overview
+                  </button>
                 </div>
               );
             }
-            return null;
+            return (
+              <>
+                {activeTab === "dashboard" && (
+                  <DashboardOverview
+                    role={session.role}
+                    permissions={session.permissions}
+                    isPlatformAdmin={isPlatformAdmin}
+                    username={session.username}
+                    businessName={session.business_name}
+                    token={session.token}
+                    isOnline={session.online}
+                    items={items}
+                    approvals={approvals}
+                    health={health}
+                    lastLlm={lastLlm}
+                    isOnboardingLocked={isOnboardingLocked}
+                    onOpenTab={setActiveTab}
+                    onAskCopilot={handleAskCopilot}
+                  />
+                )}
+
+                {activeTab === "pos" && (
+                  <PosScreen
+                    activeUsername={session.username}
+                    activeRole={session.role}
+                    permissions={session.permissions}
+                    token={session.token}
+                    isOnline={session.online}
+                    isOnboardingLocked={isOnboardingLocked}
+                    items={items}
+                    onItemsUpdated={setItems}
+                    onLowStockTriggered={handleLowStockTriggered}
+                    onWorkflowCompleted={handleWorkflowCompleted}
+                    onOpenApprovals={() => setActiveTab("approvals")}
+                    isFullView={posFullView}
+                    onToggleFullView={() => setPosFullView((v) => !v)}
+                  />
+                )}
+
+                {(activeTab === "sales_customers" ||
+                  activeTab === "sales_quotations" ||
+                  activeTab === "sales_orders" ||
+                  activeTab === "sales_invoices" ||
+                  activeTab === "sales_returns") && (
+                  <SalesSuiteWorkspace
+                    activeSubTab={activeTab}
+                    role={session.role}
+                    token={session.token}
+                    isOnline={session.online}
+                    isOnboardingLocked={isOnboardingLocked}
+                    businessName={session.business_name}
+                    items={items}
+                    onRefreshAll={handleWorkflowCompleted}
+                    onOpenTab={setActiveTab}
+                  />
+                )}
+
+                {activeTab === "inventory" && (
+                  <InventoryGrn
+                    role={session.role}
+                    token={session.token}
+                    isOnline={session.online}
+                    isOnboardingLocked={isOnboardingLocked}
+                    items={items}
+                    onWorkflowCompleted={handleWorkflowCompleted}
+                    onAskCopilot={handleAskCopilot}
+                    onOpenTab={setActiveTab}
+                  />
+                )}
+
+                {(activeTab === "inv_movements" ||
+                  activeTab === "inv_warehouses" ||
+                  activeTab === "inv_categories") && (
+                  <InventorySuiteWorkspace
+                    activeSubTab={activeTab}
+                    role={session.role}
+                    token={session.token}
+                    isOnline={session.online}
+                    isOnboardingLocked={isOnboardingLocked}
+                    items={items}
+                    onRefreshAll={handleWorkflowCompleted}
+                    onOpenTab={setActiveTab}
+                  />
+                )}
+
+                {activeTab === "approvals" && (
+                  <ApprovalQueue
+                    activeRole={session.role}
+                    token={session.token}
+                    isOnline={session.online}
+                    isOnboardingLocked={isOnboardingLocked}
+                    tenantId={session.tenantId}
+                    username={session.username}
+                    businessName={session.business_name}
+                    items={items}
+                    approvals={approvals}
+                    onApprovalsChange={setApprovals}
+                    onRefreshAll={handleWorkflowCompleted}
+                    onOpenTab={setActiveTab}
+                  />
+                )}
+
+                {(activeTab === "purchasing_grn" ||
+                  activeTab === "purchasing_suppliers" ||
+                  activeTab === "purchasing_bills" ||
+                  activeTab === "purchasing_returns") && (
+                  <PurchasingSuiteWorkspace
+                    activeSubTab={activeTab}
+                    role={session.role}
+                    token={session.token}
+                    isOnline={session.online}
+                    isOnboardingLocked={isOnboardingLocked}
+                    businessName={session.business_name}
+                    items={items}
+                    onRefreshAll={handleWorkflowCompleted}
+                    onAskCopilot={handleAskCopilot}
+                    onOpenTab={setActiveTab}
+                  />
+                )}
+
+                {activeTab === "hr" && (
+                  <HRModule
+                    token={session.token}
+                    isOnline={session.online}
+                    isOnboardingLocked={isOnboardingLocked}
+                    activeRole={session.role}
+                    currentUsername={session.username}
+                  />
+                )}
+
+                {activeTab === "stickers" && (
+                  <StickerPrinterWorkspace
+                    token={session.token}
+                    isOnline={session.online}
+                    businessName={session.business_name}
+                    items={items}
+                  />
+                )}
+
+                {activeTab === "reports" && (
+                  <ReportsWorkspace
+                    token={session.token}
+                    isOnline={session.online}
+                    businessName={session.business_name}
+                    items={items}
+                  />
+                )}
+
+                {activeTab === "ai_agents" && (
+                  <AiAgentsHub
+                    role={session.role}
+                    assignedRole={session.assignedRole}
+                    permissions={session.permissions}
+                    isPlatformAdmin={isPlatformAdmin}
+                    username={session.username}
+                    tenantId={session.tenantId}
+                    token={session.token}
+                    isOnline={session.online}
+                    isOnboardingLocked={isOnboardingLocked}
+                    items={items}
+                    approvals={approvals}
+                    traces={traces}
+                    health={health}
+                    lastLlm={lastLlm}
+                    onWorkflowCompleted={handleWorkflowCompleted}
+                    onOpenTab={setActiveTab}
+                    onAskCopilot={handleAskCopilot}
+                  />
+                )}
+
+                {activeTab === "traces" && (
+                  <SystemDiagnosticsPanel
+                    health={health}
+                    healthLoading={healthLoading}
+                    onRefreshHealth={loadHealth}
+                    lastLlm={lastLlm}
+                    token={session.token}
+                    isOnline={session.online}
+                    tenantId={session.tenantId}
+                    activeRole={session.role}
+                    permissionsCount={session.permissions?.length ?? 0}
+                    onboardingStatus={session.onboarding_status}
+                    tenantStatus={session.tenant_status}
+                    traces={traces}
+                    onTracesLoaded={setTraces}
+                  />
+                )}
+
+                {activeTab === "rbac" && (
+                  <RoleAccessManager
+                    token={session.token}
+                    isOnline={session.online}
+                    isOnboardingLocked={isOnboardingLocked}
+                    isPlatformAdmin={isPlatformAdmin}
+                    currentUsername={session.username}
+                    currentRole={session.assignedRole || session.role}
+                    permissions={session.permissions || []}
+                    onPermissionsChanged={async () => {
+                      if (session.token) {
+                        const [p, prof] = await Promise.all([
+                          fetchMyPermissions(session.token),
+                          fetchMeProfile(session.token),
+                        ]);
+                        if (p.ok || prof.ok) {
+                          setSession((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  username: prof.ok && prof.username ? prof.username : prev.username,
+                                  full_name: prof.ok ? (prof.full_name ?? null) : prev.full_name,
+                                  email: prof.ok && prof.email !== undefined ? prof.email : prev.email,
+                                  assignedRole:
+                                    (p.ok && p.assignedRole) ||
+                                    (prof.ok && prof.assigned_role) ||
+                                    prev.assignedRole,
+                                  permissions: p.ok && p.permissions ? p.permissions : prev.permissions,
+                                }
+                              : prev
+                          );
+                        }
+                      }
+                    }}
+                  />
+                )}
+
+                {activeTab === "saas_tenants" && (
+                  <SaasTenantsConsole
+                    token={session.token}
+                    isOnline={session.online}
+                    isPlatformAdmin={isPlatformAdmin}
+                    isOnboardingLocked={isOnboardingLocked}
+                    defaultTenantId={defaultTenantId}
+                    onTenantsChanged={refreshPendingSaasCount}
+                  />
+                )}
+
+                {activeTab === "settings" && (
+                  <TenantSettingsWorkspace
+                    token={session.token}
+                    isOnline={session.online}
+                    businessName={session.business_name}
+                    role={session.assignedRole || session.role}
+                    onSubscriptionUpdated={handleRefreshOnboardingStatus}
+                  />
+                )}
+              </>
+            );
           })()}
-
-          {activeTab === "dashboard" && (
-            <DashboardOverview
-              role={session.role}
-              username={session.username}
-              businessName={session.business_name}
-              token={session.token}
-              isOnline={session.online}
-              items={items}
-              approvals={approvals}
-              health={health}
-              lastLlm={lastLlm}
-              isOnboardingLocked={isOnboardingLocked}
-              onOpenTab={setActiveTab}
-              onAskCopilot={handleAskCopilot}
-            />
-          )}
-
-          {activeTab === "pos" && (
-            <PosScreen
-              activeUsername={session.username}
-              activeRole={session.role}
-              token={session.token}
-              isOnline={session.online}
-              isOnboardingLocked={isOnboardingLocked}
-              items={items}
-              onItemsUpdated={setItems}
-              onLowStockTriggered={handleLowStockTriggered}
-              onWorkflowCompleted={handleWorkflowCompleted}
-              onOpenApprovals={() => setActiveTab("approvals")}
-              isFullView={posFullView}
-              onToggleFullView={() => setPosFullView((v) => !v)}
-            />
-          )}
-
-          {activeTab === "inventory" && (
-            <InventoryGrn
-              role={session.role}
-              token={session.token}
-              isOnline={session.online}
-              isOnboardingLocked={isOnboardingLocked}
-              items={items}
-              onWorkflowCompleted={handleWorkflowCompleted}
-              onAskCopilot={handleAskCopilot}
-            />
-          )}
-
-          {activeTab === "approvals" && (
-            <ApprovalQueue
-              activeRole={session.role}
-              token={session.token}
-              isOnline={session.online}
-              isOnboardingLocked={isOnboardingLocked}
-              tenantId={session.tenantId}
-              username={session.username}
-              businessName={session.business_name}
-              items={items}
-              approvals={approvals}
-              onApprovalsChange={setApprovals}
-              onRefreshAll={handleWorkflowCompleted}
-            />
-          )}
-
-          {activeTab === "hr" && (
-            <HRModule
-              token={session.token}
-              isOnline={session.online}
-              isOnboardingLocked={isOnboardingLocked}
-              activeRole={session.role}
-              currentUsername={session.username}
-            />
-          )}
-
-          {activeTab === "stickers" && (
-            <StickerPrinterWorkspace
-              token={session.token}
-              isOnline={session.online}
-              businessName={session.business_name}
-              items={items}
-            />
-          )}
-
-          {activeTab === "reports" && (
-            <ReportsWorkspace
-              token={session.token}
-              isOnline={session.online}
-              businessName={session.business_name}
-              items={items}
-            />
-          )}
-
-          {activeTab === "traces" && (
-            <SystemDiagnosticsPanel
-              health={health}
-              healthLoading={healthLoading}
-              onRefreshHealth={loadHealth}
-              lastLlm={lastLlm}
-              token={session.token}
-              isOnline={session.online}
-              tenantId={session.tenantId}
-              activeRole={session.role}
-              permissionsCount={session.permissions?.length ?? 0}
-              onboardingStatus={session.onboarding_status}
-              tenantStatus={session.tenant_status}
-              traces={traces}
-              onTracesLoaded={setTraces}
-            />
-          )}
-
-          {activeTab === "rbac" && (
-            <RoleAccessManager
-              token={session.token}
-              isOnline={session.online}
-              isOnboardingLocked={isOnboardingLocked}
-              currentUsername={session.username}
-              currentRole={session.assignedRole || session.role}
-              permissions={session.permissions || []}
-              onPermissionsChanged={async () => {
-                if (session.token) {
-                  const p = await fetchMyPermissions(session.token);
-                  if (p.ok) {
-                    setSession((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            assignedRole: p.assignedRole || prev.assignedRole,
-                            permissions: p.permissions || prev.permissions,
-                          }
-                        : prev
-                    );
-                  }
-                }
-              }}
-            />
-          )}
-
-          {activeTab === "saas_tenants" && (
-            <SaasTenantsConsole
-              token={session.token}
-              isOnline={session.online}
-              isPlatformAdmin={isPlatformAdmin}
-              isOnboardingLocked={isOnboardingLocked}
-              defaultTenantId={defaultTenantId}
-              onTenantsChanged={refreshPendingSaasCount}
-            />
-          )}
         </main>
       </div>
 
+      {agentAccess.canUseSage && (
+        <SupportAgentLauncher
+          isChatOpen={copilotOpen}
+          onOpenChat={() => setCopilotOpen(true)}
+        />
+      )}
+
       <AiCopilotDrawer
-        open={copilotOpen}
+        open={copilotOpen && agentAccess.canUseSage}
         mode={copilotMode}
         expanded={copilotExpanded}
         onClose={() => setCopilotOpen(false)}
@@ -765,8 +945,10 @@ export default function ZentioWorkspacePage() {
         role={session.role}
         tenantId={session.tenantId}
         isOnboardingLocked={isOnboardingLocked}
+        canOpenAiHub={agentAccess.canViewHub}
         onWorkflowCompleted={handleWorkflowCompleted}
         onOpenApprovals={() => setActiveTab("approvals")}
+        onOpenAiAgents={() => setActiveTab("ai_agents")}
         pendingPrompt={pendingPrompt}
         onPromptConsumed={() => setPendingPrompt(null)}
       />

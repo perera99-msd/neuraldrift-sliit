@@ -305,11 +305,36 @@ class ZentioOrchestrator:
         ):
             return "help_agent", "W2"
 
+        # Direct bot-name addressing (e.g. "Ask Pip...", "Hey Atlas...", "Ask Sage...")
+        if re.search(r"\b(pip|pos_agent|cashier\s+bot)\b", q_lower) and not any(
+            k in q_lower for k in ("who are", "what bots", "ai team")
+        ):
+            return "pos_agent", None
+        if re.search(r"\b(atlas|db_agent|buying\s+bot|stock\s+analyst)\b", q_lower) and not any(
+            k in q_lower for k in ("who are", "what bots", "ai team")
+        ):
+            return "db_agent", None
+        if re.search(r"\b(sage|help_agent|support\s+bot)\b", q_lower):
+            return "help_agent", None
+
         analytics_indicators = (
             "slow mover",
             "slow-mover",
             "dead stock",
             "supplier",
+            "supplier bill",
+            "warehouse",
+            "warehouses",
+            "stock transfer",
+            "customer",
+            "customers",
+            "quotation",
+            "quotations",
+            "sales order",
+            "sales orders",
+            "sales invoice",
+            "sales invoices",
+            "customer return",
             "lead time",
             "reliability",
             "velocity",
@@ -322,11 +347,23 @@ class ZentioOrchestrator:
             "margin",
             "revenue",
             "list all",
+            "show all",
             "which sku",
             "which supplier",
+            "which warehouse",
+            "which customer",
             "how many",
         )
         help_prefixes = (
+            "hello",
+            "hi ",
+            "hey ",
+            "who are you",
+            "who is ",
+            "what can you",
+            "what bots",
+            "where do i",
+            "where can i",
             "why ",
             "how do ",
             "how to ",

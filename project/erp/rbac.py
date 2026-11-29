@@ -189,16 +189,112 @@ TASK_CATALOG: list[dict[str, str]] = [
         "group": "Human Resources",
         "description": "Create and edit department records. Admin only.",
     },
+    # ------------------------------------------------------------------
+    # Expanded Inventory, Purchasing & Sales Module tasks
+    # ------------------------------------------------------------------
+    {
+        "key": "inventory:manage_warehouses",
+        "label": "Manage Warehouses & Stock Transfers",
+        "group": "Inventory",
+        "description": "Create/edit storage warehouses and execute inter-warehouse stock transfers.",
+    },
+    {
+        "key": "inventory:manage_categories",
+        "label": "Manage Product Categories",
+        "group": "Inventory",
+        "description": "Create, edit, and delete inventory product categories.",
+    },
+    {
+        "key": "purchasing:manage_suppliers",
+        "label": "Manage Suppliers (Vendor Master)",
+        "group": "Purchasing & Approvals",
+        "description": "Create, update, and delete supplier profiles and lead-time metrics.",
+    },
+    {
+        "key": "purchasing:manage_bills",
+        "label": "Manage Supplier Bills & Payables",
+        "group": "Purchasing & Approvals",
+        "description": "Create 3-way matched vendor bills and record outgoing supplier payments.",
+    },
+    {
+        "key": "sales:view",
+        "label": "View Sales Module (B2B & Wholesale)",
+        "group": "Sales",
+        "description": "Browse customers, quotations, sales orders, invoices, and credit notes.",
+    },
+    {
+        "key": "sales:manage_customers",
+        "label": "Manage Customers & Credit Limits",
+        "group": "Sales",
+        "description": "Create, edit, and delete customer accounts, price tiers, and credit terms.",
+    },
+    {
+        "key": "sales:manage_quotations",
+        "label": "Manage Sales Quotations",
+        "group": "Sales",
+        "description": "Draft, send, edit, and convert customer price quotations into sales orders.",
+    },
+    {
+        "key": "sales:manage_orders",
+        "label": "Manage & Dispatch Sales Orders",
+        "group": "Sales",
+        "description": "Create, confirm, and dispatch sales orders with stock deduction.",
+    },
+    {
+        "key": "sales:manage_invoices",
+        "label": "Manage Sales Invoices & Payments",
+        "group": "Sales",
+        "description": "Issue B2B commercial invoices and record customer receivable payments.",
+    },
+    {
+        "key": "sales:manage_returns",
+        "label": "Manage Customer Returns & Credit Notes",
+        "group": "Sales",
+        "description": "Process customer returns, restock/scrap dispositions, and credit notes.",
+    },
+    # ------------------------------------------------------------------
+    # AI Store Team (Granular Bot & Hub Access — Manually Controllable)
+    # ------------------------------------------------------------------
+    {
+        "key": "agents:hub_view",
+        "label": "Open AI Store Team Hub",
+        "group": "AI Store Team",
+        "description": "Show the AI Agents module in navigation to work with assigned specialist bots.",
+    },
+    {
+        "key": "agents:use_nova",
+        "label": "Use Nova — AI Team Lead (Teamwork & Compare)",
+        "group": "AI Store Team",
+        "description": "Run multi-bot collaboration workflows (W1/W2/W3) and live team comparisons.",
+    },
+    {
+        "key": "agents:use_pip",
+        "label": "Use Pip — Cashier & Counter Bot",
+        "group": "AI Store Team",
+        "description": "Interact directly with Pip in the AI Store Team Hub and POS Checkout bar.",
+    },
+    {
+        "key": "agents:use_atlas",
+        "label": "Use Atlas — Stock & Buying Analyst Bot",
+        "group": "AI Store Team",
+        "description": "Interact with Atlas for velocity forecasts, supplier scores, warehouse SQL, and PO drafts.",
+    },
+    {
+        "key": "agents:use_sage",
+        "label": "Use Sage — Policy & Support Bot",
+        "group": "AI Store Team",
+        "description": "Use the floating Sage Support Bot for store handbook rules and GRN delivery help.",
+    },
 ]
 
 ALL_TASK_KEYS: frozenset[str] = frozenset(t["key"] for t in TASK_CATALOG)
 
 DEFAULT_ROLE_DESCRIPTIONS: dict[str, str] = {
-    EmployeeRole.CASHIER.value: "POS sales & stock check only (unit_cost hidden, 10% max discount)",
-    EmployeeRole.STOREKEEPER.value: "Warehouse GRN receiving & PO quantities (unit_cost & unit_price hidden)",
-    EmployeeRole.PURCHASING_OFFICER.value: "Suppliers, cost prices, POs & approvals <= $1,000 + PO amendments",
-    EmployeeRole.MANAGER.value: "Full operational visibility, W3 anomaly audits & high-value approvals",
-    EmployeeRole.ADMIN.value: "Full tenant control, user/role management & audit oversight",
+    EmployeeRole.CASHIER.value: "POS checkout, customer quotes & Sage Support Bot (other AI bots & unit_cost hidden)",
+    EmployeeRole.STOREKEEPER.value: "Warehouses, GRN receiving, barcode stickers + Atlas & Sage bots (unit_cost hidden)",
+    EmployeeRole.PURCHASING_OFFICER.value: "Suppliers, bills, PO approvals <= $1,000 + Nova, Atlas & Sage bots",
+    EmployeeRole.MANAGER.value: "Full store operations, HR oversight & all 4 AI bots (Nova, Pip, Atlas, Sage)",
+    EmployeeRole.ADMIN.value: "Full entity administration, user/seat management & all 4 AI bots",
 }
 
 DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
@@ -207,16 +303,22 @@ DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
         "pos:checkout",
         "pos:void_sale",
         "pos:view_sales",
-        "pos:agent",
-        "inventory:view",
+        "sales:view",
+        "sales:manage_customers",
+        "sales:manage_quotations",
+        "agents:use_sage",
     ],
     EmployeeRole.STOREKEEPER.value: [
         "dashboard:view",
         "inventory:view",
         "inventory:grn_receive",
         "inventory:returns",
+        "inventory:manage_warehouses",
         "stickers:print",
         "po:view",
+        "agents:hub_view",
+        "agents:use_atlas",
+        "agents:use_sage",
     ],
     EmployeeRole.PURCHASING_OFFICER.value: [
         "dashboard:view",
@@ -224,11 +326,18 @@ DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
         "inventory:view",
         "inventory:view_cost",
         "inventory:returns",
+        "inventory:manage_warehouses",
+        "inventory:manage_categories",
         "reports:view",
         "po:view",
         "po:create",
         "po:approve",
-        "traces:view",
+        "purchasing:manage_suppliers",
+        "purchasing:manage_bills",
+        "agents:hub_view",
+        "agents:use_nova",
+        "agents:use_atlas",
+        "agents:use_sage",
     ],
     EmployeeRole.MANAGER.value: [
         "dashboard:view",
@@ -242,17 +351,31 @@ DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
         "inventory:adjust_stock",
         "inventory:edit_items",
         "inventory:returns",
+        "inventory:manage_warehouses",
+        "inventory:manage_categories",
         "stickers:print",
         "reports:view",
         "po:view",
         "po:create",
         "po:approve",
-        "traces:view",
+        "purchasing:manage_suppliers",
+        "purchasing:manage_bills",
+        "sales:view",
+        "sales:manage_customers",
+        "sales:manage_quotations",
+        "sales:manage_orders",
+        "sales:manage_invoices",
+        "sales:manage_returns",
         "hr:view_employees",
         "hr:write_employees",
         "hr:view_salary",
         "hr:manage_attendance",
         "hr:approve_leave",
+        "agents:hub_view",
+        "agents:use_nova",
+        "agents:use_pip",
+        "agents:use_atlas",
+        "agents:use_sage",
     ],
     EmployeeRole.ADMIN.value: [t["key"] for t in TASK_CATALOG],
 }
@@ -305,7 +428,45 @@ async def ensure_default_roles(db: AsyncSession, tenant_id: str) -> list[RoleDef
                     created = True
             elif role_enum == EmployeeRole.MANAGER and not any(k in _HR_DEFAULT_KEYS for k in existing_tasks):
                 hr_mgr = [k for k in DEFAULT_ROLE_TASKS[EmployeeRole.MANAGER.value] if k.startswith("hr:")]
-                row.tasks_json = sanitize_tasks(existing_tasks + hr_mgr)
+                existing_tasks = sanitize_tasks(existing_tasks + hr_mgr)
+                row.tasks_json = existing_tasks
+                row.updated_at = now
+                created = True
+
+            # Backfill newly introduced Sales/Purchasing/Warehouse tasks onto system roles once
+            _NEW_SUITE_KEYS = {
+                "inventory:manage_warehouses",
+                "inventory:manage_categories",
+                "purchasing:manage_suppliers",
+                "purchasing:manage_bills",
+                "sales:view",
+                "sales:manage_customers",
+                "sales:manage_quotations",
+                "sales:manage_orders",
+                "sales:manage_invoices",
+                "sales:manage_returns",
+            }
+            role_new_defaults = [
+                k for k in DEFAULT_ROLE_TASKS.get(role_enum.value, []) if k in _NEW_SUITE_KEYS
+            ]
+            if role_new_defaults and not any(k in _NEW_SUITE_KEYS for k in existing_tasks):
+                row.tasks_json = sanitize_tasks(existing_tasks + role_new_defaults)
+                row.updated_at = now
+                created = True
+
+            # One-time migration for AI Store Team granular tasks (`agents:*`) and refined role scopes
+            _AGENT_TASK_KEYS = {
+                "agents:hub_view",
+                "agents:use_nova",
+                "agents:use_pip",
+                "agents:use_atlas",
+                "agents:use_sage",
+            }
+            current_now = list(row.tasks_json or [])
+            if not any(k in _AGENT_TASK_KEYS for k in current_now):
+                # Sync this pre-existing system role cleanly to the finalized ERP & AI Bot matrix once
+                row.tasks_json = list(DEFAULT_ROLE_TASKS.get(role_enum.value, []))
+                row.description = DEFAULT_ROLE_DESCRIPTIONS.get(role_enum.value, row.description)
                 row.updated_at = now
                 created = True
 

@@ -178,6 +178,19 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
             ("bank_name", "VARCHAR(120) NOT NULL DEFAULT ''"),
             ("transaction_ref", "VARCHAR(64) NOT NULL DEFAULT ''"),
         ]
+        _EMPLOYEE_HR_COLS = [
+            ("full_name", "VARCHAR(200)"),
+            ("department", "VARCHAR(120)"),
+            ("job_title", "VARCHAR(120)"),
+            ("date_of_birth", "DATE"),
+            ("hire_date", "DATE"),
+            ("employment_status", "VARCHAR(32) NOT NULL DEFAULT 'ACTIVE'"),
+            ("salary", "FLOAT"),
+            ("national_id", "VARCHAR(64)"),
+            ("address", "TEXT"),
+            ("emergency_contact_name", "VARCHAR(200)"),
+            ("emergency_contact_phone", "VARCHAR(64)"),
+        ]
         if dialect_name.startswith("sqlite"):
             cols_res = await conn.execute(text("PRAGMA table_info(employees)"))
             col_names = {str(row[1]).lower() for row in cols_res.fetchall()}
@@ -193,6 +206,11 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                 await conn.execute(
                     text("ALTER TABLE employees ADD COLUMN onboarding_status VARCHAR(32) NOT NULL DEFAULT 'APPROVED'")
                 )
+            for col_name, col_def in _EMPLOYEE_HR_COLS:
+                if col_name not in col_names:
+                    await conn.execute(
+                        text(f"ALTER TABLE employees ADD COLUMN {col_name} {col_def}")
+                    )
             await conn.execute(
                 text(
                     "UPDATE employees SET email = username || '@zentio-erp.io' "
@@ -262,6 +280,30 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                 await conn.execute(
                     text("ALTER TABLE items ADD COLUMN extra_prices_json TEXT NOT NULL DEFAULT '[]'")
                 )
+            rn_cols_res = await conn.execute(text("PRAGMA table_info(return_notes)"))
+            rn_col_names = {str(row[1]).lower() for row in rn_cols_res.fetchall()}
+            if "status" not in rn_col_names:
+                await conn.execute(
+                    text("ALTER TABLE return_notes ADD COLUMN status VARCHAR(32) NOT NULL DEFAULT 'PENDING_CREDIT'")
+                )
+            # Migrate SaaS subscription & billing columns on SQLite
+            saas_cols_res = await conn.execute(text("PRAGMA table_info(saas_tenants)"))
+            saas_col_names = {str(row[1]).lower() for row in saas_cols_res.fetchall()}
+            _SAAS_BILLING_COLS = [
+                ("subscription_started_at", "DATETIME"),
+                ("next_payment_due_at", "DATETIME"),
+                ("last_payment_at", "DATETIME"),
+                ("payment_method", "VARCHAR(32) NOT NULL DEFAULT 'WHATSAPP_MANUAL'"),
+                ("payment_status", "VARCHAR(32) NOT NULL DEFAULT 'UNPAID'"),
+                ("payment_proof_url", "VARCHAR(255)"),
+                ("payment_reference", "VARCHAR(120)"),
+                ("payment_history_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ]
+            for col_name, col_def in _SAAS_BILLING_COLS:
+                if col_name not in saas_col_names:
+                    await conn.execute(
+                        text(f"ALTER TABLE saas_tenants ADD COLUMN {col_name} {col_def}")
+                    )
         elif dialect_name.startswith("postgres"):
             await conn.execute(
                 text(
@@ -278,6 +320,10 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                     "ALTER TABLE employees ADD COLUMN IF NOT EXISTS onboarding_status VARCHAR(32) NOT NULL DEFAULT 'APPROVED'"
                 )
             )
+            for col_name, col_def in _EMPLOYEE_HR_COLS:
+                await conn.execute(
+                    text(f"ALTER TABLE employees ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
+                )
             await conn.execute(
                 text(
                     "UPDATE employees SET email = CONCAT(username, '@zentio-erp.io') "
@@ -335,6 +381,22 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
             await conn.execute(
                 text("ALTER TABLE items ADD COLUMN IF NOT EXISTS extra_prices_json JSON NOT NULL DEFAULT '[]'")
             )
+            await conn.execute(
+                text("ALTER TABLE return_notes ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'PENDING_CREDIT'")
+            )
+            for col_name, col_def in [
+                ("subscription_started_at", "TIMESTAMPTZ"),
+                ("next_payment_due_at", "TIMESTAMPTZ"),
+                ("last_payment_at", "TIMESTAMPTZ"),
+                ("payment_method", "VARCHAR(32) NOT NULL DEFAULT 'WHATSAPP_MANUAL'"),
+                ("payment_status", "VARCHAR(32) NOT NULL DEFAULT 'UNPAID'"),
+                ("payment_proof_url", "VARCHAR(255)"),
+                ("payment_reference", "VARCHAR(120)"),
+                ("payment_history_json", "JSON NOT NULL DEFAULT '[]'"),
+            ]:
+                await conn.execute(
+                    text(f"ALTER TABLE saas_tenants ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
+                )
 
 
 async def dispose_engine(target_engine: AsyncEngine | None = None) -> None:
@@ -546,7 +608,9 @@ async def connect_db_with_failover(
         if probe["connected"]:
             try:
                 if init_schema:
-                    await asyncio.wait_for(init_db(cand_engine), timeout=timeout_sec)
+                    await asyncio.wait_for(
+                        init_db(cand_engine), timeout=max(10.0, timeout_sec * 4)
+                    )
 
                 is_failover = idx > 0
                 new_factory = create_session_factory(cand_engine)
