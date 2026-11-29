@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   DOCKERHUB_IMAGE: dimalshxperera/zentio-erp
   RESOURCE_GROUP: ZentioERP-RG
