@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user, hash_password, require_approved_onboarding
@@ -13,9 +13,15 @@ from ..database import get_db
 from ..email_service import get_colombo_now
 from ..models import (
     Approval,
+    AttendanceRecord,
+    Department,
     Employee,
     EmployeeRole,
     GoodsReceivedNote,
+    LeaveRequest,
+    PODraftBackup,
+    PurchaseOrder,
+    ReturnNote,
     RoleDefinition,
     Sale,
     StockMovement,
@@ -121,6 +127,14 @@ async def create_role(
 ) -> RoleResponse:
     """Create a new custom role with assigned tasks."""
     await ensure_default_roles(db, current_user.tenant_id)
+    if payload.base_role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_ADMIN_ROLE",
+                "message": "Only Admin users can create Admin-tier roles.",
+            },
+        )
     clean_name = payload.name.strip()
     existing = (
         await db.execute(
@@ -191,6 +205,14 @@ async def update_role(
 
     if payload.description is not None:
         role_def.description = payload.description.strip()
+    if (role_def.base_role == EmployeeRole.ADMIN or payload.base_role == EmployeeRole.ADMIN) and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_ADMIN_ROLE",
+                "message": "Only Admin users can modify or assign Admin-tier roles.",
+            },
+        )
     if payload.base_role is not None and not role_def.is_system and payload.base_role != role_def.base_role:
         assigned_emps = (
             await db.execute(
@@ -330,6 +352,7 @@ async def list_users(
                 id=u.id,
                 tenant_id=u.tenant_id,
                 username=u.username,
+                full_name=u.full_name,
                 role=u.role,
                 assigned_role=u.effective_role,
                 email=u.email,
@@ -356,8 +379,18 @@ async def create_user(
 ) -> EmployeeResponse:
     """Create a new employee account, enforcing Base Package per-role seat caps."""
     clean_username = payload.username.strip()
+    if len(clean_username) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "error_code": "INVALID_USERNAME",
+                "message": "Username must be at least 2 characters.",
+            },
+        )
     existing = (
-        await db.execute(select(Employee).where(Employee.username == clean_username))
+        await db.execute(
+            select(Employee.id).where(func.lower(Employee.username) == clean_username.lower())
+        )
     ).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(
@@ -385,11 +418,21 @@ async def create_user(
     base_role, resolved_name = await _resolve_role_assignment(
         db, current_user.tenant_id, target_role_name
     )
+    if base_role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_CREATE_ADMIN",
+                "message": "Only Admin users can create another Admin account.",
+            },
+        )
     await enforce_role_seat_quota(db, current_user.tenant_id, base_role)
 
+    clean_full_name = (payload.full_name or "").strip() or None
     emp = Employee(
         tenant_id=current_user.tenant_id,
         username=clean_username,
+        full_name=clean_full_name,
         role=base_role,
         assigned_role=resolved_name,
         onboarding_status="APPROVED",
@@ -405,6 +448,7 @@ async def create_user(
         id=emp.id,
         tenant_id=emp.tenant_id,
         username=emp.username,
+        full_name=emp.full_name,
         role=emp.role,
         assigned_role=emp.effective_role,
         email=emp.email,
@@ -421,7 +465,7 @@ async def update_user(
     current_user: Employee = Depends(require_task("rbac:manage_users")),
     db: AsyncSession = Depends(get_db),
 ) -> EmployeeResponse:
-    """Update an existing employee's contact details, password, or assigned role."""
+    """Update an existing employee's username, full name, contact details, password, or assigned role."""
     emp = (
         await db.execute(
             select(Employee).where(
@@ -436,10 +480,58 @@ async def update_user(
             detail={"error_code": "USER_NOT_FOUND", "user_id": user_id},
         )
 
+    if emp.role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_MANAGE_ADMIN",
+                "message": "Only Admin users can modify Admin accounts.",
+            },
+        )
+
+    if payload.username is not None:
+        clean_username = payload.username.strip()
+        if len(clean_username) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "error_code": "INVALID_USERNAME",
+                    "message": "Username must be at least 2 characters.",
+                },
+            )
+        dup_username = (
+            await db.execute(
+                select(Employee.id).where(
+                    func.lower(Employee.username) == clean_username.lower(),
+                    Employee.id != emp.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if dup_username is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error_code": "USERNAME_EXISTS",
+                    "message": f"Username '{clean_username}' is already taken.",
+                },
+            )
+        emp.username = clean_username
+
+    if payload.full_name is not None:
+        emp.full_name = payload.full_name.strip() or None
+
     if payload.assigned_role is not None:
         base_role, resolved_name = await _resolve_role_assignment(
             db, current_user.tenant_id, payload.assigned_role
         )
+        if base_role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "error_code": "ADMIN_ONLY_MANAGE_ADMIN",
+                    "message": "Only Admin users can assign the Admin role.",
+                },
+            )
         await enforce_role_seat_quota(
             db, current_user.tenant_id, base_role, exclude_user_id=emp.id
         )
@@ -476,6 +568,7 @@ async def update_user(
         id=emp.id,
         tenant_id=emp.tenant_id,
         username=emp.username,
+        full_name=emp.full_name,
         role=emp.role,
         assigned_role=emp.effective_role,
         email=emp.email,
@@ -531,6 +624,14 @@ async def delete_user(
             detail={"error_code": "USER_NOT_FOUND", "user_id": user_id},
         )
 
+    if emp.role == EmployeeRole.ADMIN and current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "ADMIN_ONLY_MANAGE_ADMIN",
+                "message": "Only Admin users can delete Admin accounts.",
+            },
+        )
     if emp.effective_role == EmployeeRole.ADMIN.value:
         admins = (
             await db.execute(
@@ -546,7 +647,7 @@ async def delete_user(
                 detail={"error_code": "LAST_ADMIN_PROTECTED", "message": "Cannot delete the last Admin account."},
             )
 
-    # Reassign historical audit/transaction FKs to the acting admin before deleting
+    # Reassign historical audit/transaction FKs and remove user-owned drafts/HR records before deleting
     await db.execute(
         update(Sale)
         .where(Sale.cashier_id == emp.id)
@@ -563,10 +664,38 @@ async def delete_user(
         .values(actor_id=current_user.id)
     )
     await db.execute(
+        update(AttendanceRecord)
+        .where(AttendanceRecord.recorded_by == emp.id)
+        .values(recorded_by=current_user.id)
+    )
+    await db.execute(
         update(Approval)
         .where(Approval.reviewer_id == emp.id)
         .values(reviewer_id=None)
     )
+    await db.execute(
+        update(PurchaseOrder)
+        .where(PurchaseOrder.created_by == emp.id)
+        .values(created_by=None)
+    )
+    await db.execute(
+        update(ReturnNote)
+        .where(ReturnNote.created_by == emp.id)
+        .values(created_by=None)
+    )
+    await db.execute(
+        update(Department)
+        .where(Department.head_id == emp.id)
+        .values(head_id=None)
+    )
+    await db.execute(
+        update(LeaveRequest)
+        .where(LeaveRequest.reviewer_id == emp.id)
+        .values(reviewer_id=None)
+    )
+    await db.execute(delete(PODraftBackup).where(PODraftBackup.employee_id == emp.id))
+    await db.execute(delete(AttendanceRecord).where(AttendanceRecord.employee_id == emp.id))
+    await db.execute(delete(LeaveRequest).where(LeaveRequest.employee_id == emp.id))
 
     await db.delete(emp)
     await db.commit()

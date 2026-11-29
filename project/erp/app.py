@@ -30,11 +30,16 @@ from .database import (
 from .routers.agent_api import router as agent_api_router
 from .routers.approvals import router as approvals_router
 from .routers.grn import router as grn_router
+from .routers.hr import router as hr_router
 from .routers.po import router as po_router
 from .routers.pos import router as pos_router
+from .routers.purchasing import router as purchasing_router
 from .routers.rbac import router as rbac_router
 from .routers.saas import router as saas_router
+from .routers.sales import router as sales_router
+from .routers.search import router as search_router
 from .routers.stock import router as stock_router
+from .routers.warehouses import router as warehouses_router
 
 logger = logging.getLogger("zentio.app")
 _WEB_OUT_DIR = Path(__file__).resolve().parent.parent / "web" / "out"
@@ -132,6 +137,11 @@ def create_app(target_engine: Optional[AsyncEngine] = None) -> FastAPI:
     application.include_router(agent_api_router)
     application.include_router(rbac_router)
     application.include_router(saas_router)
+    application.include_router(hr_router)
+    application.include_router(warehouses_router)
+    application.include_router(purchasing_router)
+    application.include_router(sales_router)
+    application.include_router(search_router)
 
     # Guarantee unmatched /api/* routes always return JSON 404 rather than static index.html.
     @application.api_route(
@@ -144,6 +154,16 @@ def create_app(target_engine: Optional[AsyncEngine] = None) -> FastAPI:
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"error_code": "API_ENDPOINT_NOT_FOUND", "path": f"/api/{full_path}"},
         )
+
+    # Prevent browsers from caching stale Next.js static HTML across rebuilds.
+    @application.middleware("http")
+    async def no_cache_html(request, call_next):
+        resp = await call_next(request)
+        if "text/html" in (resp.headers.get("content-type") or "").lower():
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+            resp.headers["Pragma"] = "no-cache"
+            resp.headers["Expires"] = "0"
+        return resp
 
     # Mount compiled Next.js 15 static export at `/` AFTER all API & docs routes.
     if _WEB_OUT_DIR.is_dir():

@@ -79,6 +79,30 @@ TASK_CATALOG: list[dict[str, str]] = [
         "description": "Perform manual stock quantity adjustments and audit corrections.",
     },
     {
+        "key": "inventory:edit_items",
+        "label": "Create, Edit & Delete Items",
+        "group": "Inventory",
+        "description": "Add, edit, or delete catalog items, suppliers, categories, and multi-price tiers.",
+    },
+    {
+        "key": "inventory:returns",
+        "label": "Quality Check & Supplier Returns",
+        "group": "Inventory",
+        "description": "Record failed quality checks, stock deductions, and printable supplier return notes.",
+    },
+    {
+        "key": "stickers:print",
+        "label": "Sticker Printer (A4 Barcodes)",
+        "group": "Inventory",
+        "description": "Generate and print A4 Code-128 barcode sticker sheets from GRN, PO, or catalog.",
+    },
+    {
+        "key": "reports:view",
+        "label": "Reports & Analytics",
+        "group": "General",
+        "description": "View sales line trends, item/category/cashier/GRN/PO/return reports and export CSV/PDF.",
+    },
+    {
         "key": "po:view",
         "label": "View Purchase Orders",
         "group": "Purchasing & Approvals",
@@ -114,16 +138,163 @@ TASK_CATALOG: list[dict[str, str]] = [
         "group": "Administration",
         "description": "Create, edit, delete users and assign roles to accounts.",
     },
+    # ------------------------------------------------------------------
+    # HR Module tasks
+    # ------------------------------------------------------------------
+    {
+        "key": "hr:view_employees",
+        "label": "View Employee Directory",
+        "group": "Human Resources",
+        "description": "Browse all employee HR profiles, departments, and job details.",
+    },
+    {
+        "key": "hr:write_employees",
+        "label": "Create / Edit Employees",
+        "group": "Human Resources",
+        "description": "Add new employee HR profiles and update existing profile fields.",
+    },
+    {
+        "key": "hr:terminate_employee",
+        "label": "Terminate Employee",
+        "group": "Human Resources",
+        "description": "Soft-terminate (set employment_status=TERMINATED) an employee record. Admin only.",
+    },
+    {
+        "key": "hr:view_salary",
+        "label": "View Employee Salary",
+        "group": "Human Resources",
+        "description": "See the salary field on employee HR profiles.",
+    },
+    {
+        "key": "hr:view_national_id",
+        "label": "View National ID",
+        "group": "Human Resources",
+        "description": "See the unmasked national_id field. Admin only.",
+    },
+    {
+        "key": "hr:manage_attendance",
+        "label": "Manage Attendance Records",
+        "group": "Human Resources",
+        "description": "Create, edit, and delete daily attendance records for employees.",
+    },
+    {
+        "key": "hr:approve_leave",
+        "label": "Approve / Reject Leave Requests",
+        "group": "Human Resources",
+        "description": "Review and decide on employee leave requests.",
+    },
+    {
+        "key": "hr:manage_departments",
+        "label": "Manage Departments",
+        "group": "Human Resources",
+        "description": "Create and edit department records. Admin only.",
+    },
+    # ------------------------------------------------------------------
+    # Expanded Inventory, Purchasing & Sales Module tasks
+    # ------------------------------------------------------------------
+    {
+        "key": "inventory:manage_warehouses",
+        "label": "Manage Warehouses & Stock Transfers",
+        "group": "Inventory",
+        "description": "Create/edit storage warehouses and execute inter-warehouse stock transfers.",
+    },
+    {
+        "key": "inventory:manage_categories",
+        "label": "Manage Product Categories",
+        "group": "Inventory",
+        "description": "Create, edit, and delete inventory product categories.",
+    },
+    {
+        "key": "purchasing:manage_suppliers",
+        "label": "Manage Suppliers (Vendor Master)",
+        "group": "Purchasing & Approvals",
+        "description": "Create, update, and delete supplier profiles and lead-time metrics.",
+    },
+    {
+        "key": "purchasing:manage_bills",
+        "label": "Manage Supplier Bills & Payables",
+        "group": "Purchasing & Approvals",
+        "description": "Create 3-way matched vendor bills and record outgoing supplier payments.",
+    },
+    {
+        "key": "sales:view",
+        "label": "View Sales Module (B2B & Wholesale)",
+        "group": "Sales",
+        "description": "Browse customers, quotations, sales orders, invoices, and credit notes.",
+    },
+    {
+        "key": "sales:manage_customers",
+        "label": "Manage Customers & Credit Limits",
+        "group": "Sales",
+        "description": "Create, edit, and delete customer accounts, price tiers, and credit terms.",
+    },
+    {
+        "key": "sales:manage_quotations",
+        "label": "Manage Sales Quotations",
+        "group": "Sales",
+        "description": "Draft, send, edit, and convert customer price quotations into sales orders.",
+    },
+    {
+        "key": "sales:manage_orders",
+        "label": "Manage & Dispatch Sales Orders",
+        "group": "Sales",
+        "description": "Create, confirm, and dispatch sales orders with stock deduction.",
+    },
+    {
+        "key": "sales:manage_invoices",
+        "label": "Manage Sales Invoices & Payments",
+        "group": "Sales",
+        "description": "Issue B2B commercial invoices and record customer receivable payments.",
+    },
+    {
+        "key": "sales:manage_returns",
+        "label": "Manage Customer Returns & Credit Notes",
+        "group": "Sales",
+        "description": "Process customer returns, restock/scrap dispositions, and credit notes.",
+    },
+    # ------------------------------------------------------------------
+    # AI Store Team (Granular Bot & Hub Access — Manually Controllable)
+    # ------------------------------------------------------------------
+    {
+        "key": "agents:hub_view",
+        "label": "Open AI Store Team Hub",
+        "group": "AI Store Team",
+        "description": "Show the AI Agents module in navigation to work with assigned specialist bots.",
+    },
+    {
+        "key": "agents:use_nova",
+        "label": "Use Nova — AI Team Lead (Teamwork & Compare)",
+        "group": "AI Store Team",
+        "description": "Run multi-bot collaboration workflows (W1/W2/W3) and live team comparisons.",
+    },
+    {
+        "key": "agents:use_pip",
+        "label": "Use Pip — Cashier & Counter Bot",
+        "group": "AI Store Team",
+        "description": "Interact directly with Pip in the AI Store Team Hub and POS Checkout bar.",
+    },
+    {
+        "key": "agents:use_atlas",
+        "label": "Use Atlas — Stock & Buying Analyst Bot",
+        "group": "AI Store Team",
+        "description": "Interact with Atlas for velocity forecasts, supplier scores, warehouse SQL, and PO drafts.",
+    },
+    {
+        "key": "agents:use_sage",
+        "label": "Use Sage — Policy & Support Bot",
+        "group": "AI Store Team",
+        "description": "Use the floating Sage Support Bot for store handbook rules and GRN delivery help.",
+    },
 ]
 
 ALL_TASK_KEYS: frozenset[str] = frozenset(t["key"] for t in TASK_CATALOG)
 
 DEFAULT_ROLE_DESCRIPTIONS: dict[str, str] = {
-    EmployeeRole.CASHIER.value: "POS sales & stock check only (unit_cost hidden, 10% max discount)",
-    EmployeeRole.STOREKEEPER.value: "Warehouse GRN receiving & PO quantities (unit_cost & unit_price hidden)",
-    EmployeeRole.PURCHASING_OFFICER.value: "Suppliers, cost prices, POs & approvals <= $1,000 + PO amendments",
-    EmployeeRole.MANAGER.value: "Full operational visibility, W3 anomaly audits & high-value approvals",
-    EmployeeRole.ADMIN.value: "Full tenant control, user/role management & audit oversight",
+    EmployeeRole.CASHIER.value: "POS checkout, customer quotes & Sage Support Bot (other AI bots & unit_cost hidden)",
+    EmployeeRole.STOREKEEPER.value: "Warehouses, GRN receiving, barcode stickers + Atlas & Sage bots (unit_cost hidden)",
+    EmployeeRole.PURCHASING_OFFICER.value: "Suppliers, bills, PO approvals <= $1,000 + Nova, Atlas & Sage bots",
+    EmployeeRole.MANAGER.value: "Full store operations, HR oversight & all 4 AI bots (Nova, Pip, Atlas, Sage)",
+    EmployeeRole.ADMIN.value: "Full entity administration, user/seat management & all 4 AI bots",
 }
 
 DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
@@ -132,24 +303,41 @@ DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
         "pos:checkout",
         "pos:void_sale",
         "pos:view_sales",
-        "pos:agent",
-        "inventory:view",
+        "sales:view",
+        "sales:manage_customers",
+        "sales:manage_quotations",
+        "agents:use_sage",
     ],
     EmployeeRole.STOREKEEPER.value: [
         "dashboard:view",
         "inventory:view",
         "inventory:grn_receive",
+        "inventory:returns",
+        "inventory:manage_warehouses",
+        "stickers:print",
         "po:view",
+        "agents:hub_view",
+        "agents:use_atlas",
+        "agents:use_sage",
     ],
     EmployeeRole.PURCHASING_OFFICER.value: [
         "dashboard:view",
         "pos:view_sales",
         "inventory:view",
         "inventory:view_cost",
+        "inventory:returns",
+        "inventory:manage_warehouses",
+        "inventory:manage_categories",
+        "reports:view",
         "po:view",
         "po:create",
         "po:approve",
-        "traces:view",
+        "purchasing:manage_suppliers",
+        "purchasing:manage_bills",
+        "agents:hub_view",
+        "agents:use_nova",
+        "agents:use_atlas",
+        "agents:use_sage",
     ],
     EmployeeRole.MANAGER.value: [
         "dashboard:view",
@@ -161,10 +349,33 @@ DEFAULT_ROLE_TASKS: dict[str, list[str]] = {
         "inventory:view_cost",
         "inventory:grn_receive",
         "inventory:adjust_stock",
+        "inventory:edit_items",
+        "inventory:returns",
+        "inventory:manage_warehouses",
+        "inventory:manage_categories",
+        "stickers:print",
+        "reports:view",
         "po:view",
         "po:create",
         "po:approve",
-        "traces:view",
+        "purchasing:manage_suppliers",
+        "purchasing:manage_bills",
+        "sales:view",
+        "sales:manage_customers",
+        "sales:manage_quotations",
+        "sales:manage_orders",
+        "sales:manage_invoices",
+        "sales:manage_returns",
+        "hr:view_employees",
+        "hr:write_employees",
+        "hr:view_salary",
+        "hr:manage_attendance",
+        "hr:approve_leave",
+        "agents:hub_view",
+        "agents:use_nova",
+        "agents:use_pip",
+        "agents:use_atlas",
+        "agents:use_sage",
     ],
     EmployeeRole.ADMIN.value: [t["key"] for t in TASK_CATALOG],
 }
@@ -189,6 +400,7 @@ async def ensure_default_roles(db: AsyncSession, tenant_id: str) -> list[RoleDef
 
     created = False
     now = get_colombo_now()
+    _HR_DEFAULT_KEYS = {t["key"] for t in TASK_CATALOG if t["key"].startswith("hr:")}
     for role_enum in EmployeeRole:
         if role_enum.value not in by_name:
             row = RoleDefinition(
@@ -203,6 +415,69 @@ async def ensure_default_roles(db: AsyncSession, tenant_id: str) -> list[RoleDef
             )
             db.add(row)
             by_name[role_enum.value] = row
+            created = True
+        else:
+            row = by_name[role_enum.value]
+            existing_tasks = list(row.tasks_json or [])
+            # Backfill newly introduced HR tasks onto pre-existing system Admin/Manager roles
+            if role_enum == EmployeeRole.ADMIN:
+                missing = [k for k in DEFAULT_ROLE_TASKS[EmployeeRole.ADMIN.value] if k not in existing_tasks]
+                if missing:
+                    row.tasks_json = sanitize_tasks(existing_tasks + missing)
+                    row.updated_at = now
+                    created = True
+            elif role_enum == EmployeeRole.MANAGER and not any(k in _HR_DEFAULT_KEYS for k in existing_tasks):
+                hr_mgr = [k for k in DEFAULT_ROLE_TASKS[EmployeeRole.MANAGER.value] if k.startswith("hr:")]
+                existing_tasks = sanitize_tasks(existing_tasks + hr_mgr)
+                row.tasks_json = existing_tasks
+                row.updated_at = now
+                created = True
+
+            # Backfill newly introduced Sales/Purchasing/Warehouse tasks onto system roles once
+            _NEW_SUITE_KEYS = {
+                "inventory:manage_warehouses",
+                "inventory:manage_categories",
+                "purchasing:manage_suppliers",
+                "purchasing:manage_bills",
+                "sales:view",
+                "sales:manage_customers",
+                "sales:manage_quotations",
+                "sales:manage_orders",
+                "sales:manage_invoices",
+                "sales:manage_returns",
+            }
+            role_new_defaults = [
+                k for k in DEFAULT_ROLE_TASKS.get(role_enum.value, []) if k in _NEW_SUITE_KEYS
+            ]
+            if role_new_defaults and not any(k in _NEW_SUITE_KEYS for k in existing_tasks):
+                row.tasks_json = sanitize_tasks(existing_tasks + role_new_defaults)
+                row.updated_at = now
+                created = True
+
+            # One-time migration for AI Store Team granular tasks (`agents:*`) and refined role scopes
+            _AGENT_TASK_KEYS = {
+                "agents:hub_view",
+                "agents:use_nova",
+                "agents:use_pip",
+                "agents:use_atlas",
+                "agents:use_sage",
+            }
+            current_now = list(row.tasks_json or [])
+            if not any(k in _AGENT_TASK_KEYS for k in current_now):
+                # Sync this pre-existing system role cleanly to the finalized ERP & AI Bot matrix once
+                row.tasks_json = list(DEFAULT_ROLE_TASKS.get(role_enum.value, []))
+                row.description = DEFAULT_ROLE_DESCRIPTIONS.get(role_enum.value, row.description)
+                row.updated_at = now
+                created = True
+
+    # Keep built-in Admin role synced with any newly introduced catalog tasks
+    admin_row = by_name.get(EmployeeRole.ADMIN.value)
+    if admin_row is not None:
+        current_admin_tasks = list(admin_row.tasks_json or [])
+        missing = [t["key"] for t in TASK_CATALOG if t["key"] not in current_admin_tasks]
+        if missing:
+            admin_row.tasks_json = sanitize_tasks(current_admin_tasks + missing)
+            admin_row.updated_at = now
             created = True
 
     if created:
@@ -228,7 +503,14 @@ async def get_role_tasks(db: AsyncSession, tenant_id: str, role_name: str) -> li
         )
     ).scalar_one_or_none()
     if row is not None:
-        return list(row.tasks_json or [])
+        tasks = list(row.tasks_json or [])
+        if role_name == EmployeeRole.ADMIN.value:
+            missing = [t["key"] for t in TASK_CATALOG if t["key"] not in tasks]
+            if missing:
+                tasks = sanitize_tasks(tasks + missing)
+                row.tasks_json = tasks
+                await db.commit()
+        return tasks
     return list(DEFAULT_ROLE_TASKS.get(role_name, []))
 
 
@@ -270,6 +552,30 @@ def require_task(task_key: str) -> Callable[..., Any]:
         return current_user
 
     return _task_guard
+
+
+async def require_hr_write(
+    current_user: Employee = Depends(require_task("hr:write_employees")),
+) -> Employee:
+    """FastAPI dependency enforcing HR employee write access (Manager & Admin)."""
+    return current_user
+
+
+async def require_hr_admin(
+    current_user: Employee = Depends(require_task("hr:terminate_employee")),
+) -> Employee:
+    """FastAPI dependency enforcing Admin-only HR operations."""
+    if current_user.role != EmployeeRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "PERMISSION_DENIED",
+                "rbac_code": "RBAC_ROLE_VIOLATION",
+                "role": current_user.effective_role,
+                "message": "Only Admin may perform this HR operation.",
+            },
+        )
+    return current_user
 
 
 ROLE_SEAT_ORDER: tuple[EmployeeRole, ...] = (

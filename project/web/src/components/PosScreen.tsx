@@ -29,6 +29,8 @@ import {
   Delete,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
   Minus,
   Package,
   PauseCircle,
@@ -63,6 +65,8 @@ import {
 } from "@/lib/api";
 import { FallbackWarningBadge, RoleBadge, WorkflowStatusBadge } from "@/components/StatusBadges";
 import { XPrinterReceiptModal } from "@/components/XPrinterReceiptModal";
+import { BotAvatar } from "@/components/agents/BotAvatar";
+import { resolveAgentAccess } from "@/components/agents/botPersonas";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const OFFLINE_QUEUE_KEY = "zentio_offline_pos_queue_v1";
@@ -117,12 +121,12 @@ const PAY_METHODS: Array<{ key: PaymentMethod; label: string; hint: string; icon
 ];
 
 const TILE_TONES = [
-  "from-blue-100 to-sky-50 text-blue-700",
-  "from-teal-100 to-emerald-50 text-teal-700",
-  "from-amber-100 to-orange-50 text-amber-700",
-  "from-rose-100 to-pink-50 text-rose-700",
-  "from-violet-100 to-indigo-50 text-violet-700",
-  "from-sky-100 to-cyan-50 text-sky-700",
+  "from-indigo-100/80 to-indigo-50 text-indigo-700",
+  "from-cyan-100/70 to-slate-50 text-cyan-800",
+  "from-slate-200/70 to-slate-50 text-slate-700",
+  "from-indigo-50 to-cyan-50 text-indigo-700",
+  "from-slate-100 to-indigo-50 text-slate-800",
+  "from-emerald-50 to-slate-50 text-emerald-700",
 ];
 
 const KEY_BAR: Array<{ key: string; label: string }> = [
@@ -132,7 +136,8 @@ const KEY_BAR: Array<{ key: string; label: string }> = [
   { key: "F5", label: "Refresh" },
   { key: "F9", label: "Hold" },
   { key: "F10", label: "Clear" },
-  { key: "Esc", label: "Close" },
+  { key: "F11", label: "Full View" },
+  { key: "Esc", label: "Close / Exit" },
 ];
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -217,7 +222,7 @@ function Drawer({
           >
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-[#4F46E5] ring-1 ring-inset ring-indigo-100">
                   <Icon className="h-[18px] w-[18px]" />
                 </span>
                 <div>
@@ -255,10 +260,10 @@ function HeaderBtn({
   title?: string;
 }) {
   const tones: Record<string, string> = {
-    slate: active ? "border-blue-200 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
-    violet: active ? "border-violet-600 bg-violet-600 text-white" : "border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100",
+    slate: active ? "border-indigo-200 bg-indigo-50 text-[#4F46E5]" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+    violet: active ? "border-[#4F46E5] bg-[#4F46E5] text-white" : "border-indigo-200 bg-indigo-50 text-[#4F46E5] hover:bg-indigo-100",
     amber: "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100",
-    orange: "border-orange-200 bg-orange-50 text-orange-800 hover:bg-orange-100",
+    orange: "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100",
   };
   return (
     <button
@@ -304,7 +309,7 @@ const ProductCard = memo(function ProductCard({
       transition={{ duration: 0.35, delay: Math.min(index, 12) * 0.025, ease }}
       whileHover={reduce ? undefined : { y: -3 }}
       whileTap={reduce ? undefined : { scale: 0.97 }}
-      className="group relative flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-sm transition-shadow hover:border-blue-300 hover:shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+      className="group relative flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-sm transition-shadow hover:border-indigo-300 hover:shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#4F46E5]"
     >
       <div className={`relative flex items-center justify-center bg-gradient-to-br ${compact ? "h-[54px]" : "h-[72px]"} ${TILE_TONES[item.id % TILE_TONES.length]}`}>
         <Package className="absolute -bottom-2 -right-2 h-14 w-14 opacity-15" />
@@ -323,7 +328,7 @@ const ProductCard = memo(function ProductCard({
               initial={{ scale: 0.4, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ type: "spring", stiffness: 500, damping: 16 }}
-              className="absolute left-2 top-2 rounded-full bg-blue-700 px-2 py-0.5 text-[10px] font-bold text-white shadow"
+              className="absolute left-2 top-2 rounded-full bg-[#4F46E5] px-2 py-0.5 text-[10px] font-bold text-white shadow"
             >
               ×{cartQty}
             </motion.span>
@@ -333,9 +338,16 @@ const ProductCard = memo(function ProductCard({
       <div className="flex flex-1 flex-col p-2.5">
         <div className="line-clamp-2 min-h-[34px] text-[13px] font-semibold leading-snug text-slate-900">{item.name}</div>
         <div className="mt-1 font-mono text-[10px] text-slate-400">{item.sku}</div>
-        <div className="mt-2 flex items-center justify-between">
-          <span className="text-sm font-bold tabular-nums text-blue-700">{rs(item.sale_price)}</span>
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-50 text-blue-700 opacity-0 transition group-hover:opacity-100">
+        <div className="mt-2 flex items-center justify-between gap-1">
+          <div>
+            <span className="text-sm font-bold tabular-nums text-[#4F46E5]">{rs(item.sale_price)}</span>
+            {item.extra_prices_json && item.extra_prices_json.length > 0 && (
+              <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                +{item.extra_prices_json.length}
+              </span>
+            )}
+          </div>
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-50 text-[#4F46E5] opacity-0 transition group-hover:opacity-100">
             <Plus className="h-3.5 w-3.5" />
           </span>
         </div>
@@ -382,10 +394,10 @@ function EmptyBasket({ reduce }: { reduce: boolean | null }) {
 function CardPreview({ bank, last4 }: { bank: string; last4: string }) {
   const digits = (last4 + "••••").slice(0, 4).padEnd(4, "•");
   return (
-    <div className="relative h-36 w-full max-w-[250px] overflow-hidden rounded-2xl bg-gradient-to-br from-blue-700 via-blue-600 to-teal-500 p-4 text-white shadow-lg">
-      <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10" />
+    <div className="relative h-36 w-full max-w-[250px] overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-900 to-[#4F46E5] p-4 text-white shadow-lg">
+      <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-cyan-400/15" />
       <div className="absolute -bottom-10 right-6 h-28 w-28 rounded-full bg-white/10" />
-      <div className="relative flex items-center justify-between text-[11px] font-medium text-blue-50">
+      <div className="relative flex items-center justify-between text-[11px] font-medium text-indigo-100">
         <span className="max-w-[150px] truncate">{bank}</span>
         <CreditCard className="h-4 w-4" />
       </div>
@@ -399,6 +411,7 @@ function CardPreview({ bank, last4 }: { bank: string; last4: string }) {
 interface PosScreenProps {
   activeRole: Role;
   activeUsername?: string;
+  permissions?: string[];
   token: string | null;
   isOnline: boolean;
   isOnboardingLocked?: boolean;
@@ -407,11 +420,14 @@ interface PosScreenProps {
   onLowStockTriggered: (sku: string, stockQty: number, reorderPoint: number) => void;
   onWorkflowCompleted?: () => Promise<void> | void;
   onOpenApprovals?: () => void;
+  isFullView?: boolean;
+  onToggleFullView?: () => void;
 }
 
 export function PosScreen({
   activeRole,
   activeUsername,
+  permissions,
   token,
   isOnline,
   isOnboardingLocked = false,
@@ -419,6 +435,8 @@ export function PosScreen({
   onLowStockTriggered,
   onWorkflowCompleted,
   onOpenApprovals,
+  isFullView = false,
+  onToggleFullView,
 }: PosScreenProps) {
   const reduce = useReducedMotion();
   const scanInputRef = useRef<HTMLInputElement>(null);
@@ -445,6 +463,7 @@ export function PosScreen({
 
   // Cart
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [pricePickerItem, setPricePickerItem] = useState<ERPItem | null>(null);
   const [discountPct, setDiscountPct] = useState(0);
 
   // Payment
@@ -481,7 +500,8 @@ export function PosScreen({
   const [salesError, setSalesError] = useState("");
   const [showSales, setShowSales] = useState(false);
 
-  // Agent W1
+  // Agent W1 (only visible to roles/users granted `agents:use_pip`; backend POS/W1 logic stays active silently)
+  const canUsePip = resolveAgentAccess(activeRole, permissions).canUsePip;
   const [agentMode, setAgentMode] = useState(false);
   const [agentInput, setAgentInput] = useState("");
   const [agentLoading, setAgentLoading] = useState(false);
@@ -510,7 +530,10 @@ export function PosScreen({
   const compact = (fitH ?? 800) < 720;
 
   // ── Totals ──
-  const subtotal = useMemo(() => cart.reduce((s, cl) => s + cl.item.sale_price * cl.quantity, 0), [cart]);
+  const subtotal = useMemo(
+    () => cart.reduce((s, cl) => s + (cl.selectedPrice ?? cl.item.sale_price) * cl.quantity, 0),
+    [cart]
+  );
   const totalAmount = useMemo(
     () => Math.round(subtotal * (1 - discountPct / 100) * 100) / 100,
     [subtotal, discountPct]
@@ -518,7 +541,7 @@ export function PosScreen({
   const unitCount = useMemo(() => cart.reduce((s, c) => s + c.quantity, 0), [cart]);
   const cartQtyById = useMemo(() => {
     const m = new Map<number, number>();
-    cart.forEach((c) => m.set(c.item.id, c.quantity));
+    cart.forEach((c) => m.set(c.item.id, (m.get(c.item.id) || 0) + c.quantity));
     return m;
   }, [cart]);
   const tenderNum = parseFloat(payment.tenderAmount) || 0;
@@ -630,26 +653,55 @@ export function PosScreen({
   }, [fetchSalesList]);
 
   // ── Cart helpers ──
-  const addToCart = useCallback((item: ERPItem) => {
-    setCart((prev) => {
-      const idx = prev.findIndex((cl) => cl.item.id === item.id);
-      if (idx >= 0) {
-        const updated = [...prev];
-        updated[idx] = { ...updated[idx], quantity: updated[idx].quantity + 1 };
-        return updated;
+  const addToCartWithPrice = useCallback(
+    (item: ERPItem, price: number, priceLabel?: string) => {
+      setCart((prev) => {
+        const idx = prev.findIndex(
+          (cl) => cl.item.id === item.id && (cl.selectedPrice ?? cl.item.sale_price) === price
+        );
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = { ...updated[idx], quantity: updated[idx].quantity + 1 };
+          return updated;
+        }
+        return [...prev, { item, quantity: 1, selectedPrice: price, selectedPriceLabel: priceLabel }];
+      });
+    },
+    []
+  );
+
+  const addToCart = useCallback(
+    (item: ERPItem) => {
+      if (item.extra_prices_json && item.extra_prices_json.length > 0) {
+        setPricePickerItem(item);
+        return;
       }
-      return [...prev, { item, quantity: 1 }];
-    });
+      addToCartWithPrice(item, item.sale_price, "Standard");
+    },
+    [addToCartWithPrice]
+  );
+
+  const removeFromCart = useCallback((itemId: number, selectedPrice?: number) => {
+    setCart((prev) =>
+      prev.filter(
+        (cl) =>
+          !(
+            cl.item.id === itemId &&
+            (selectedPrice === undefined || (cl.selectedPrice ?? cl.item.sale_price) === selectedPrice)
+          )
+      )
+    );
   }, []);
 
-  const removeFromCart = useCallback((itemId: number) => {
-    setCart((prev) => prev.filter((cl) => cl.item.id !== itemId));
-  }, []);
-
-  const updateQty = useCallback((itemId: number, delta: number) => {
+  const updateQty = useCallback((itemId: number, delta: number, selectedPrice?: number) => {
     setCart((prev) =>
       prev
-        .map((cl) => (cl.item.id === itemId ? { ...cl, quantity: cl.quantity + delta } : cl))
+        .map((cl) =>
+          cl.item.id === itemId &&
+          (selectedPrice === undefined || (cl.selectedPrice ?? cl.item.sale_price) === selectedPrice)
+            ? { ...cl, quantity: cl.quantity + delta }
+            : cl
+        )
         .filter((cl) => cl.quantity > 0)
     );
   }, []);
@@ -705,7 +757,7 @@ export function PosScreen({
         sku: cl.item.sku,
         name: cl.item.name,
         quantity: cl.quantity,
-        unit_price: cl.item.sale_price,
+        unit_price: cl.selectedPrice ?? cl.item.sale_price,
       })),
       subtotal,
       total_amount: totalAmount,
@@ -722,7 +774,7 @@ export function PosScreen({
       const restored: CartLine[] = bill.lines.flatMap((ln) => {
         const item = items.find((i) => i.id === ln.item_id) || catalogItems.find((i) => i.id === ln.item_id);
         if (!item) return [];
-        return [{ item, quantity: ln.quantity }];
+        return [{ item, quantity: ln.quantity, selectedPrice: ln.unit_price }];
       });
       setCart(restored);
       setDiscountPct(bill.discount_pct);
@@ -757,7 +809,11 @@ export function PosScreen({
     setCheckoutError("");
     setCheckoutSuccess("");
 
-    const lines = cart.map((cl) => ({ item_id: cl.item.id, quantity: cl.quantity }));
+    const lines = cart.map((cl) => ({
+      item_id: cl.item.id,
+      quantity: cl.quantity,
+      unit_price: cl.selectedPrice ?? cl.item.sale_price,
+    }));
     const pmMethod = payment.method;
 
     if (!token) {
@@ -771,7 +827,7 @@ export function PosScreen({
           sku: cl.item.sku,
           name: cl.item.name,
           quantity: cl.quantity,
-          unit_price: cl.item.sale_price,
+          unit_price: cl.selectedPrice ?? cl.item.sale_price,
         })),
         subtotal,
         total_amount: totalAmount,
@@ -933,6 +989,11 @@ export function PosScreen({
       if (e.key === "F5") { e.preventDefault(); fetchCatalog(); }
       if (e.key === "F9") { e.preventDefault(); if (cart.length > 0) handleHoldBill(); }
       if (e.key === "F10") { e.preventDefault(); handleClearScreen(); }
+      if (e.key === "F11" || (e.altKey && e.key.toLowerCase() === "f")) {
+        e.preventDefault();
+        onToggleFullView?.();
+        return;
+      }
       if (e.key === "Escape") {
         if (showConfirmModal) { setShowConfirmModal(false); return; }
         if (showPaymentModal) { setShowPaymentModal(false); return; }
@@ -940,6 +1001,7 @@ export function PosScreen({
         if (showHeldBills) { setShowHeldBills(false); return; }
         if (showSales) { setShowSales(false); return; }
         if (showOfflineQueue) { setShowOfflineQueue(false); return; }
+        if (isFullView) { onToggleFullView?.(); return; }
       }
       if (e.key === "Enter" && showPaymentModal && !showConfirmModal && !isTyping) {
         e.preventDefault();
@@ -979,7 +1041,7 @@ export function PosScreen({
       {/* ================= HEADER ================= */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-700 to-teal-500 text-white shadow-md">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#4F46E5] to-indigo-500 text-white shadow-md">
             <ShoppingBag className="h-5 w-5" />
           </span>
           <div className="min-w-0">
@@ -1015,7 +1077,7 @@ export function PosScreen({
             aria-checked={autoReceipt}
           >
             <Printer className="h-3.5 w-3.5" /> <span className="hidden xl:inline">Auto receipt</span>
-            <span className={`relative h-4 w-7 rounded-full transition ${autoReceipt ? "bg-blue-600" : "bg-slate-300"}`}>
+            <span className={`relative h-4 w-7 rounded-full transition ${autoReceipt ? "bg-[#4F46E5]" : "bg-slate-300"}`}>
               <motion.span
                 className="absolute top-0.5 h-3 w-3 rounded-full bg-white shadow"
                 animate={{ left: autoReceipt ? 14 : 2 }}
@@ -1023,7 +1085,9 @@ export function PosScreen({
               />
             </span>
           </button>
-          <HeaderBtn icon={Bot} label="Agent W1" tone="violet" active={agentMode} onClick={() => setAgentMode((v) => !v)} title="F3" />
+          {canUsePip && (
+            <HeaderBtn icon={Bot} label="Pip Bot" tone="violet" active={agentMode} onClick={() => setAgentMode((v) => !v)} title="F3" />
+          )}
           <HeaderBtn icon={Receipt} label="Sales" active={showSales} onClick={() => openDrawer("sales")} />
           {heldBills.length > 0 && (
             <HeaderBtn icon={PauseCircle} label="On hold" tone="amber" badge={heldBills.length} onClick={() => openDrawer("held")} />
@@ -1032,23 +1096,41 @@ export function PosScreen({
             <HeaderBtn icon={CloudOff} label="Queue" tone="orange" badge={offlineQueue.length} onClick={() => openDrawer("queue")} />
           )}
           {onOpenApprovals && <HeaderBtn icon={ClipboardCheck} label="Approvals" onClick={onOpenApprovals} />}
+          {onToggleFullView && (
+            <button
+              type="button"
+              onClick={onToggleFullView}
+              title={isFullView ? "Back to Normal View (F11 / Alt+F / Esc)" : "Full View — Hide Sidebar & Top Header (F11 / Alt+F)"}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold shadow-sm transition ${
+                isFullView
+                  ? "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {isFullView ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              <span>{isFullView ? "Exit Full View" : "Full View"}</span>
+              <Kbd dark={isFullView}>F11</Kbd>
+            </button>
+          )}
         </div>
       </header>
 
       {/* ================= AGENT STRIP ================= */}
       <AnimatePresence initial={false}>
-        {agentMode && (
+        {canUsePip && agentMode && (
           <motion.div
             key="agent"
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.25 }}
-            className="overflow-hidden border-b border-violet-200 bg-gradient-to-r from-violet-50 to-blue-50"
+            className="overflow-hidden border-b border-indigo-200/80 bg-gradient-to-r from-indigo-50/80 to-cyan-50/50"
           >
             <div className="px-5 py-3">
-              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-violet-800">
-                <Bot className="h-4 w-4" /> W1 POS Agent <WorkflowStatusBadge status="active" />
+              <div className="mb-2 flex items-center gap-2 text-xs font-bold text-indigo-950">
+                <BotAvatar botId="pos_agent" size="xs" online />
+                <span>Pip · Cashier &amp; Counter Bot</span>
+                <WorkflowStatusBadge status="active" />
                 {agentFallback && <FallbackWarningBadge />}
               </div>
               <div className="flex gap-2">
@@ -1056,8 +1138,8 @@ export function PosScreen({
                   value={agentInput}
                   onChange={(e) => setAgentInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") handleAgentSubmit(); }}
-                  placeholder="e.g. sell 2 units of SKU-0001 at 5% discount"
-                  className="h-10 flex-1 rounded-lg border border-violet-200 bg-white px-3 text-sm outline-none focus:border-violet-500 focus:ring-4 focus:ring-violet-500/15"
+                  placeholder="Ask Pip — e.g. sell 2 units of SKU-0001 at 5% discount"
+                  className="h-10 flex-1 rounded-lg border border-indigo-200 bg-white px-3 text-sm outline-none focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/15"
                 />
                 <button
                   onClick={handleAgentSubmit}
@@ -1067,7 +1149,7 @@ export function PosScreen({
                       ? "Locked until Zentio Admin approves your business account."
                       : undefined
                   }
-                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#4F46E5] px-5 text-sm font-semibold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {isOnboardingLocked ? (
                     <Lock className="h-4 w-4" />
@@ -1078,7 +1160,7 @@ export function PosScreen({
                 </button>
               </div>
               {agentResponse && (
-                <div className="mt-2 max-h-24 overflow-y-auto whitespace-pre-wrap rounded-lg border border-violet-100 bg-white p-3 text-xs text-slate-700">
+                <div className="mt-2 max-h-24 overflow-y-auto whitespace-pre-wrap rounded-lg border border-indigo-100 bg-white p-3 text-xs text-slate-700">
                   {agentResponse}
                 </div>
               )}
@@ -1095,21 +1177,21 @@ export function PosScreen({
             <div className="flex gap-3">
               <div className="flex w-[300px] shrink-0 gap-2">
                 <div className="group relative flex-1">
-                  <Barcode className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-600" />
+                  <Barcode className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4F46E5]" />
                   <input
                     ref={scanInputRef}
                     value={scanInput}
                     onChange={(e) => setScanInput(e.target.value)}
                     onKeyDown={(e) => { if (e.key === "Enter") handleScan(); }}
                     placeholder="Scan or type SKU"
-                    className="h-10 w-full rounded-xl border-2 border-blue-200 bg-blue-50/50 pl-10 pr-12 font-mono text-sm outline-none transition focus:border-blue-600 focus:bg-white focus:ring-4 focus:ring-blue-600/15"
+                    className="h-10 w-full rounded-xl border-2 border-indigo-200 bg-indigo-50/40 pl-10 pr-12 font-mono text-sm outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-4 focus:ring-indigo-500/15"
                   />
                   <span className="absolute right-2.5 top-1/2 -translate-y-1/2"><Kbd>F1</Kbd></span>
                 </div>
                 <button
                   onClick={handleScan}
                   disabled={scanningSku}
-                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-700 text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-50"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#4F46E5] text-white shadow-sm transition hover:bg-[#4338CA] disabled:opacity-50"
                   aria-label="Add scanned item"
                 >
                   {scanningSku ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -1121,7 +1203,7 @@ export function PosScreen({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search products by name or SKU"
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15"
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm outline-none transition focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/15"
                 />
               </div>
             </div>
@@ -1141,7 +1223,7 @@ export function PosScreen({
                       {active ? (
                         <motion.span
                           layoutId="pos-cat"
-                          className="absolute inset-0 rounded-full bg-blue-700"
+                          className="absolute inset-0 rounded-full bg-[#4F46E5]"
                           transition={{ type: "spring", stiffness: 450, damping: 36 }}
                         />
                       ) : null}
@@ -1152,7 +1234,7 @@ export function PosScreen({
               </div>
               <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
                 <input type="checkbox" className="sr-only" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} />
-                <span className={`relative h-5 w-9 rounded-full transition ${inStockOnly ? "bg-teal-500" : "bg-slate-300"}`}>
+                <span className={`relative h-5 w-9 rounded-full transition ${inStockOnly ? "bg-[#4F46E5]" : "bg-slate-300"}`}>
                   <motion.span
                     className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow"
                     animate={{ left: inStockOnly ? 18 : 2 }}
@@ -1164,7 +1246,7 @@ export function PosScreen({
               <button
                 onClick={fetchCatalog}
                 title="Refresh (F5)"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-blue-700"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-[#4F46E5]"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${catalogLoading ? "animate-spin" : ""}`} />
               </button>
@@ -1238,7 +1320,7 @@ export function PosScreen({
                   }
                 }}
                 placeholder="Go to"
-                className="ml-2 h-7 w-16 rounded-md border border-slate-200 px-2 text-center text-xs outline-none focus:border-blue-500"
+                className="ml-2 h-7 w-16 rounded-md border border-slate-200 px-2 text-center text-xs outline-none focus:border-[#4F46E5]"
               />
             </div>
           </div>
@@ -1246,20 +1328,20 @@ export function PosScreen({
 
         {/* ---------- BILL ---------- */}
         <aside className="flex min-h-0 w-[360px] shrink-0 flex-col border-l border-slate-200 bg-white xl:w-[400px] 2xl:w-[430px]">
-          <div className={`relative shrink-0 overflow-hidden bg-gradient-to-br from-blue-700 to-teal-500 ${compact ? "h-[54px]" : "h-[72px]"}`}>
+          <div className={`relative shrink-0 overflow-hidden bg-gradient-to-br from-slate-900 via-indigo-950 to-[#4F46E5] ${compact ? "h-[54px]" : "h-[72px]"}`}>
             {billImg < BILL_IMAGES.length ? (
               <img
                 src={BILL_IMAGES[billImg]}
                 alt=""
                 aria-hidden
                 onError={() => setBillImg((i) => i + 1)}
-                className="absolute inset-0 h-full w-full object-cover opacity-50 mix-blend-overlay"
+                className="absolute inset-0 h-full w-full object-cover opacity-35 mix-blend-luminosity"
               />
             ) : null}
-            <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-blue-800/80 via-blue-700/50 to-transparent" />
+            <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-indigo-950/80 via-indigo-900/45 to-transparent" />
             <div className="relative flex h-full items-center justify-between px-5 text-white">
               <div>
-                <div className="text-xs font-medium text-blue-100">Current bill</div>
+                <div className="text-xs font-medium text-indigo-200">Current bill</div>
                 <div className="text-lg font-semibold tracking-tight">
                   {cart.length === 0 ? "New sale" : `${unitCount} ${unitCount === 1 ? "item" : "items"}`}
                 </div>
@@ -1282,9 +1364,11 @@ export function PosScreen({
             ) : (
               <ul className="divide-y divide-slate-100">
                 <AnimatePresence initial={false} mode="popLayout">
-                  {cart.map((cl) => (
+                  {cart.map((cl) => {
+                    const linePrice = cl.selectedPrice ?? cl.item.sale_price;
+                    return (
                     <motion.li
-                      key={cl.item.id}
+                      key={`${cl.item.id}-${linePrice}`}
                       layout={!reduce}
                       initial={reduce ? false : { opacity: 0, x: 24 }}
                       animate={{ opacity: 1, x: 0 }}
@@ -1297,23 +1381,28 @@ export function PosScreen({
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[13px] font-semibold text-slate-900">{cl.item.name}</div>
-                        <div className="mt-0.5 text-[11px] text-slate-500">
-                          <span className="font-mono">{cl.item.sku}</span> · {rs(cl.item.sale_price)}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                          <span className="font-mono">{cl.item.sku}</span> · <span>{rs(linePrice)}</span>
+                          {cl.selectedPriceLabel && cl.selectedPriceLabel !== "Standard" && (
+                            <span className="rounded bg-indigo-50 px-1.5 py-0.2 text-[10px] font-semibold text-indigo-700">
+                              {cl.selectedPriceLabel}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1.5 inline-flex items-center rounded-lg border border-slate-200 bg-slate-50">
-                          <button onClick={() => updateQty(cl.item.id, -1)} className="rounded-l-lg p-1.5 text-slate-600 hover:bg-slate-200" aria-label="Decrease quantity">
+                          <button onClick={() => updateQty(cl.item.id, -1, linePrice)} className="rounded-l-lg p-1.5 text-slate-600 hover:bg-slate-200" aria-label="Decrease quantity">
                             <Minus className="h-3 w-3" />
                           </button>
                           <span className="w-8 text-center text-xs font-bold tabular-nums">{cl.quantity}</span>
-                          <button onClick={() => updateQty(cl.item.id, 1)} className="rounded-r-lg p-1.5 text-slate-600 hover:bg-slate-200" aria-label="Increase quantity">
+                          <button onClick={() => updateQty(cl.item.id, 1, linePrice)} className="rounded-r-lg p-1.5 text-slate-600 hover:bg-slate-200" aria-label="Increase quantity">
                             <Plus className="h-3 w-3" />
                           </button>
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-1">
-                        <span className="text-sm font-bold tabular-nums text-slate-900">{rs(cl.item.sale_price * cl.quantity)}</span>
+                        <span className="text-sm font-bold tabular-nums text-slate-900">{rs(linePrice * cl.quantity)}</span>
                         <button
-                          onClick={() => removeFromCart(cl.item.id)}
+                          onClick={() => removeFromCart(cl.item.id, linePrice)}
                           className="rounded-md p-1.5 text-slate-300 transition hover:bg-rose-50 hover:text-rose-600 group-hover:text-slate-400"
                           aria-label={`Remove ${cl.item.name}`}
                         >
@@ -1321,7 +1410,8 @@ export function PosScreen({
                         </button>
                       </div>
                     </motion.li>
-                  ))}
+                    );
+                  })}
                 </AnimatePresence>
               </ul>
             )}
@@ -1351,9 +1441,9 @@ export function PosScreen({
                   exit={{ opacity: 0, height: 0 }}
                   className="overflow-hidden"
                 >
-                  <div className="mb-3 flex items-start gap-2.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs font-medium text-teal-800">
+                  <div className="mb-3 flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium text-emerald-800">
                     <svg viewBox="0 0 24 24" className="mt-0.5 h-5 w-5 shrink-0" fill="none" aria-hidden>
-                      <circle cx="12" cy="12" r="10" fill="#14B8A6" />
+                      <circle cx="12" cy="12" r="10" fill="#10B981" />
                       <motion.path
                         d="M7 12.5l3.2 3.2L17 9"
                         stroke="white"
@@ -1367,7 +1457,7 @@ export function PosScreen({
                     </svg>
                     <span className="flex-1">{checkoutSuccess}</span>
                     {lastSaleId && token && (
-                      <button onClick={() => handlePrintSavedSale(lastSaleId)} className="inline-flex shrink-0 items-center gap-1 font-semibold text-blue-700 hover:underline">
+                      <button onClick={() => handlePrintSavedSale(lastSaleId)} className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#4F46E5] hover:underline">
                         <Printer className="h-3 w-3" /> Reprint
                       </button>
                     )}
@@ -1384,7 +1474,7 @@ export function PosScreen({
                     key={d}
                     onClick={() => setDiscountPct(d)}
                     className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                      discountPct === d ? "bg-blue-700 text-white" : "bg-white text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-100"
+                      discountPct === d ? "bg-[#4F46E5] text-white" : "bg-white text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-100"
                     }`}
                   >
                     {d === 0 ? "None" : `${d}%`}
@@ -1398,7 +1488,7 @@ export function PosScreen({
                   value={discountPct}
                   onChange={(e) => setDiscountPct(Math.min(DISCOUNT_POLICY_MAX_PCT, Math.max(0, parseFloat(e.target.value) || 0)))}
                   aria-label="Discount percent"
-                  className="h-7 w-14 rounded-md border border-slate-200 bg-white px-1 text-center text-xs outline-none focus:border-blue-500"
+                  className="h-7 w-14 rounded-md border border-slate-200 bg-white px-1 text-center text-xs outline-none focus:border-[#4F46E5]"
                 />
               </div>
             </div>
@@ -1415,7 +1505,7 @@ export function PosScreen({
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
-                    className="flex justify-between overflow-hidden text-teal-700"
+                    className="flex justify-between overflow-hidden text-emerald-700"
                   >
                     <span>Discount ({discountPct}%)</span>
                     <span className="tabular-nums">-{rs(subtotal - totalAmount)}</span>
@@ -1455,7 +1545,7 @@ export function PosScreen({
                 onClick={() => setShowPaymentModal(true)}
                 disabled={chargeDisabled}
                 whileTap={reduce || chargeDisabled ? undefined : { scale: 0.98 }}
-                className="group relative flex h-11 flex-1 items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-blue-700 to-blue-600 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(29,78,216,0.8)] transition hover:from-blue-800 hover:to-blue-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                className="group relative flex h-11 flex-1 items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-[#4F46E5] to-indigo-600 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(79,70,229,0.75)] transition hover:from-[#4338CA] hover:to-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
                 title={
                   isOnboardingLocked
                     ? "Locked until Zentio Admin approves your business account."
@@ -1507,7 +1597,7 @@ export function PosScreen({
               value={salesSearch}
               onChange={(e) => setSalesSearch(e.target.value)}
               placeholder="Search invoice or cashier"
-              className="h-10 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15"
+              className="h-10 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/15"
             />
           </div>
         </div>
@@ -1531,7 +1621,7 @@ export function PosScreen({
                     {s.cashier_username}
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        s.payment_method === "CARD" ? "bg-blue-50 text-blue-700" : s.payment_method === "MOBILE" ? "bg-teal-50 text-teal-700" : "bg-emerald-50 text-emerald-700"
+                        s.payment_method === "CARD" ? "bg-indigo-50 text-indigo-700" : s.payment_method === "MOBILE" ? "bg-cyan-50 text-cyan-800" : "bg-emerald-50 text-emerald-700"
                       }`}
                     >
                       {s.payment_method || "CASH"}
@@ -1591,7 +1681,7 @@ export function PosScreen({
       <Drawer open={showOfflineQueue} title="Offline queue" subtitle="Sales stored on this device" icon={CloudOff} onClose={() => setShowOfflineQueue(false)}>
         <ul className="space-y-3 p-5">
           {offlineQueue.map((q) => (
-            <li key={q.queue_id} className="rounded-xl border border-orange-200 bg-orange-50/50 p-4">
+            <li key={q.queue_id} className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-slate-900">
                   {q.lines.length} {q.lines.length === 1 ? "line" : "lines"} · {rs(q.total_amount)}
@@ -1626,10 +1716,10 @@ export function PosScreen({
               className="flex max-h-[calc(100dvh-32px)] w-full max-w-[860px] overflow-hidden rounded-3xl bg-white shadow-2xl"
             >
               {/* left rail */}
-              <div className="flex w-[250px] shrink-0 flex-col overflow-y-auto bg-gradient-to-b from-blue-800 to-blue-700 p-5 text-white">
-                <div className="text-xs font-medium text-blue-200">Amount due</div>
+              <div className="flex w-[250px] shrink-0 flex-col overflow-y-auto bg-gradient-to-b from-slate-900 via-indigo-950 to-[#4F46E5] p-5 text-white">
+                <div className="text-xs font-medium text-indigo-200">Amount due</div>
                 <div className="mt-1 text-[30px] font-bold leading-none tracking-tight tabular-nums">{rs(totalAmount)}</div>
-                <div className="mt-1 text-xs text-blue-200">
+                <div className="mt-1 text-xs text-indigo-200">
                   {unitCount} units{discountPct > 0 ? ` · ${discountPct}% off` : ""}
                 </div>
                 <div className="mt-4 space-y-1.5">
@@ -1649,13 +1739,13 @@ export function PosScreen({
                           }))
                         }
                         className={`relative flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition ${
-                          active ? "bg-white text-blue-800 shadow-md" : "text-blue-100 hover:bg-white/10"
+                          active ? "bg-white text-slate-900 shadow-md" : "text-indigo-100 hover:bg-white/10"
                         }`}
                       >
-                        <m.icon className="h-[18px] w-[18px] shrink-0" />
+                        <m.icon className={`h-[18px] w-[18px] shrink-0 ${active ? "text-[#4F46E5]" : ""}`} />
                         <span>
                           <span className="block text-sm font-semibold">{m.label}</span>
-                          <span className={`block text-[11px] ${active ? "text-slate-500" : "text-blue-200"}`}>{m.hint}</span>
+                          <span className={`block text-[11px] ${active ? "text-slate-500" : "text-indigo-200"}`}>{m.hint}</span>
                         </span>
                       </button>
                     );
@@ -1663,7 +1753,7 @@ export function PosScreen({
                 </div>
                 <button
                   onClick={() => { setShowPaymentModal(false); setCheckoutError(""); }}
-                  className="mt-auto inline-flex items-center gap-2 pt-4 text-xs font-medium text-blue-200 hover:text-white"
+                  className="mt-auto inline-flex items-center gap-2 pt-4 text-xs font-medium text-indigo-200 hover:text-white"
                 >
                   <X className="h-3.5 w-3.5" /> Cancel <Kbd dark>Esc</Kbd>
                 </button>
@@ -1693,7 +1783,7 @@ export function PosScreen({
                             onChange={(e) => setPayment((p) => ({ ...p, tenderAmount: e.target.value }))}
                             onKeyDown={(e) => { if (e.key === "Enter") openConfirmModal(); }}
                             placeholder={`Minimum ${rs(totalAmount)}`}
-                            className="h-12 w-full rounded-xl border-2 border-slate-200 px-4 text-2xl font-bold tabular-nums outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/15"
+                            className="h-12 w-full rounded-xl border-2 border-slate-200 px-4 text-2xl font-bold tabular-nums outline-none focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/15"
                           />
                           <div className="mt-3 flex flex-wrap gap-2">
                             {[Math.ceil(totalAmount / 100) * 100, Math.ceil(totalAmount / 500) * 500, Math.ceil(totalAmount / 1000) * 1000]
@@ -1703,14 +1793,14 @@ export function PosScreen({
                                 <button
                                   key={amt}
                                   onClick={() => setPayment((p) => ({ ...p, tenderAmount: String(amt) }))}
-                                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50"
+                                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50"
                                 >
                                   LKR {amt.toLocaleString()}
                                 </button>
                               ))}
                             <button
                               onClick={() => setPayment((p) => ({ ...p, tenderAmount: totalAmount.toFixed(2) }))}
-                              className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                              className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-[#4F46E5] hover:bg-indigo-100"
                             >
                               Exact amount
                             </button>
@@ -1723,10 +1813,10 @@ export function PosScreen({
                                   initial={{ opacity: 0, y: 8 }}
                                   animate={{ opacity: 1, y: 0 }}
                                   exit={{ opacity: 0 }}
-                                  className="flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50 px-4 py-3"
+                                  className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3"
                                 >
-                                  <span className="text-sm font-semibold text-teal-800">Change to return</span>
-                                  <span className="text-2xl font-bold tabular-nums text-teal-800">{rs(changeAmount)}</span>
+                                  <span className="text-sm font-semibold text-emerald-800">Change to return</span>
+                                  <span className="text-2xl font-bold tabular-nums text-emerald-800">{rs(changeAmount)}</span>
                                 </motion.div>
                               ) : tenderNum > 0 ? (
                                 <motion.div
@@ -1771,7 +1861,7 @@ export function PosScreen({
                             <select
                               value={payment.bankName}
                               onChange={(e) => setPayment((p) => ({ ...p, bankName: e.target.value }))}
-                              className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/15"
+                              className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/15"
                             >
                               {SL_BANKS.map((b) => (
                                 <option key={b} value={b}>{b}</option>
@@ -1787,7 +1877,7 @@ export function PosScreen({
                               value={payment.cardLast4}
                               onChange={(e) => setPayment((p) => ({ ...p, cardLast4: e.target.value.replace(/\D/g, "").slice(0, 4) }))}
                               placeholder="1234"
-                              className="h-11 w-full rounded-lg border border-slate-200 px-3 font-mono text-base font-bold tracking-[0.3em] outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/15"
+                              className="h-11 w-full rounded-lg border border-slate-200 px-3 font-mono text-base font-bold tracking-[0.3em] outline-none focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/15"
                             />
                           </div>
                           <div>
@@ -1798,7 +1888,7 @@ export function PosScreen({
                               value={payment.transactionRef}
                               onChange={(e) => setPayment((p) => ({ ...p, transactionRef: e.target.value }))}
                               placeholder="AUTH-123456"
-                              className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/15"
+                              className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/15"
                             />
                           </div>
                         </div>
@@ -1819,7 +1909,7 @@ export function PosScreen({
                                 key={w}
                                 onClick={() => setPayment((p) => ({ ...p, mobileWallet: w }))}
                                 className={`rounded-xl border-2 px-3 py-3 text-left text-xs font-semibold transition ${
-                                  payment.mobileWallet === w ? "border-blue-600 bg-blue-50 text-blue-800" : "border-slate-200 text-slate-700 hover:border-blue-200"
+                                  payment.mobileWallet === w ? "border-[#4F46E5] bg-indigo-50 text-indigo-900" : "border-slate-200 text-slate-700 hover:border-indigo-200"
                                 }`}
                               >
                                 <Smartphone className="mb-1.5 h-4 w-4 opacity-70" />
@@ -1836,7 +1926,7 @@ export function PosScreen({
                             value={payment.transactionRef}
                             onChange={(e) => setPayment((p) => ({ ...p, transactionRef: e.target.value }))}
                             placeholder="TXN-7890"
-                            className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/15"
+                            className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/15"
                           />
                         </div>
                       </div>
@@ -1851,7 +1941,7 @@ export function PosScreen({
                           value={payment.transactionRef}
                           onChange={(e) => setPayment((p) => ({ ...p, transactionRef: e.target.value }))}
                           placeholder="Voucher #1234, cheque, barter"
-                          className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/15"
+                          className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-[#4F46E5] focus:ring-4 focus:ring-indigo-500/15"
                         />
                       </div>
                     )}
@@ -1876,7 +1966,7 @@ export function PosScreen({
                 <button
                   onClick={openConfirmModal}
                   disabled={cart.length === 0}
-                  className="mt-3 flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-700 to-blue-600 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(29,78,216,0.8)] hover:from-blue-800 hover:to-blue-700 disabled:opacity-40"
+                  className="mt-3 flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#4F46E5] to-indigo-600 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(79,70,229,0.75)] hover:from-[#4338CA] hover:to-indigo-700 disabled:opacity-40"
                 >
                   <CheckCircle2 className="h-4 w-4" /> Review and confirm <Kbd dark>Enter</Kbd>
                 </button>
@@ -1906,15 +1996,15 @@ export function PosScreen({
               transition={{ type: "spring", stiffness: 340, damping: 28 }}
               className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl"
             >
-              <div className="bg-gradient-to-r from-blue-700 to-teal-500 px-5 py-4 text-white">
+              <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-[#4F46E5] px-5 py-4 text-white">
                 <h3 className="text-sm font-semibold">Confirm payment</h3>
-                <p className="text-xs text-blue-100">Check the details, then complete the sale.</p>
+                <p className="text-xs text-indigo-100">Check the details, then complete the sale.</p>
               </div>
               <div className="space-y-1.5 px-5 py-4 text-[13px] text-slate-700">
                 <div className="flex justify-between"><span>Items</span><span className="font-semibold">{cart.length} lines · {unitCount} units</span></div>
                 <div className="flex justify-between"><span>Subtotal</span><span className="tabular-nums">{rs(subtotal)}</span></div>
                 {discountPct > 0 && (
-                  <div className="flex justify-between text-teal-700"><span>Discount ({discountPct}%)</span><span className="tabular-nums">-{rs(subtotal - totalAmount)}</span></div>
+                  <div className="flex justify-between text-emerald-700"><span>Discount ({discountPct}%)</span><span className="tabular-nums">-{rs(subtotal - totalAmount)}</span></div>
                 )}
                 <div className="flex justify-between border-t border-dashed border-slate-300 pt-2 text-base font-bold text-slate-900">
                   <span>Total</span><span className="tabular-nums">{rs(totalAmount)}</span>
@@ -1923,7 +2013,7 @@ export function PosScreen({
                 {payment.method === "CASH" && (
                   <>
                     <div className="flex justify-between"><span>Cash received</span><span className="font-semibold tabular-nums">{rs(tenderNum)}</span></div>
-                    <div className="flex justify-between text-teal-700"><span>Change</span><span className="font-bold tabular-nums">{rs(changeAmount)}</span></div>
+                    <div className="flex justify-between text-emerald-700"><span>Change</span><span className="font-bold tabular-nums">{rs(changeAmount)}</span></div>
                   </>
                 )}
                 {payment.method === "CARD" && payment.cardLast4 && (
@@ -1943,7 +2033,7 @@ export function PosScreen({
                 <button
                   onClick={handleCheckout}
                   disabled={checkoutLoading}
-                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-teal-600 text-sm font-bold text-white hover:bg-teal-700 disabled:opacity-50"
+                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#4F46E5] text-sm font-bold text-white hover:bg-[#4338CA] disabled:opacity-50"
                 >
                   {checkoutLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                   Complete sale
@@ -1953,6 +2043,51 @@ export function PosScreen({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* ================= PRICE TIER PICKER MODAL ================= */}
+      {pricePickerItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Select Price for {pricePickerItem.name}</h3>
+                <p className="font-mono text-[11px] text-slate-500">{pricePickerItem.sku}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPricePickerItem(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              {[
+                { label: "Standard Price", price: pricePickerItem.sale_price },
+                ...(pricePickerItem.extra_prices_json || []),
+              ].map((tier, idx) => (
+                <button
+                  key={`${tier.label}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    addToCartWithPrice(pricePickerItem, tier.price, tier.label);
+                    setPricePickerItem(null);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left transition hover:border-indigo-500 hover:bg-indigo-50"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{tier.label}</div>
+                    <div className="text-[10px] text-slate-500">Click to add to bill</div>
+                  </div>
+                  <span className="font-mono text-sm font-extrabold text-indigo-700">
+                    {rs(tier.price)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ================= RECEIPT ================= */}
       {showReceipt && receiptData && (

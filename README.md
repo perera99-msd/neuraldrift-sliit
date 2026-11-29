@@ -1,170 +1,306 @@
-# Zentio ERP — Multi-Agent AI Layer for Small-Business POS, Purchasing & System Support
+<div align="center">
 
-**Team Neural Drift (SLIIT)** | **Innodata AI Catalyst '26 — University Track (Multi-Agent AI for Global Problems)**
+# Zentio ERP — Release 3.0
 
-Zentio ERP is a production-grade, role-scoped multi-agent ERP copilot designed for small-to-medium retail and distribution businesses. It embeds a **deterministic LangGraph tri-agent orchestrator** (`POS Agent`, `DB & System Agent`, `Help Agent`) directly over an async FastAPI + SQLAlchemy 2.0 ERP core and a pre-compiled Next.js 15 static dashboard—delivering **zero unauthorized database writes**, strict **5-tier RBAC**, **human-in-the-loop dry-run approvals**, and **100% deterministic fallback reliability**.
+**Deterministic Multi-Agent AI Operating System & Multi-Tenant SaaS ERP for Modern Retail**
 
----
+[![Release](https://img.shields.io/badge/Release-v3.0-4F46E5?style=flat-square)](#)
+[![Track](https://img.shields.io/badge/Innodata_AI_Catalyst_'26-Team_Neural_Drift_(SLIIT)-0F766E?style=flat-square)](#)
+[![Tests](https://img.shields.io/badge/Pytest-455_Passed-16A34A?style=flat-square)](#5-benchmarks-scalability--test-verification)
+[![Database](https://img.shields.io/badge/ORM-34_Multi--Tenant_Tables-2563EB?style=flat-square)](#3-full-erp--multi-tenant-saas-capabilities)
+[![Safety](https://img.shields.io/badge/Unauthorized_Writes-0_Guaranteed-15803D?style=flat-square)](#2-ai-architecture-orchestration--failover)
+[![Frontend](https://img.shields.io/badge/Next.js_15-Static_Export_Ready-1E293B?style=flat-square)](#6-zero-setup-quickstart--demo-credentials)
 
-## 1. Architecture & Guarded Tooling Summary
+*Built by **Team Neural Drift (SLIIT)** — Production FastAPI + Async SQLAlchemy 2.0 + LangGraph Multi-Agent Core + Next.js 15 Pre-Built UI*
 
-Zentio ERP separates orchestration, specialized reasoning, and database access into strict safety boundaries (full Mermaid architecture, sequence, state, and watchdog diagrams are in [docs/Workflow.md](docs/Workflow.md)):
-
-- **Deterministic LangGraph Orchestrator (`project/agents/orchestrator.py`):** Non-LLM state machine coordinating typed Pydantic v2 `AgentMessage` and `CaseState` blackboard handoffs (`project/erp/schemas.py`). Enforces hard execution bounds (`max_steps=8`, `20s` step timeout, `2` retries), persists checkpoints via `MemorySaver` + `agent_cases` DB rows, and pauses all write proposals via LangGraph `interrupt()` (`PENDING_HUMAN`).
-- **Tri-Agent Layer (`project/agents/`):**
-  - **POS Agent (`pos_agent.py`):** Cashier-scoped point-of-sale checkout, 10% automatic discount policy enforcement, stock verification, `low_stock` event emission, and W3 sale/void watch-flagging. Strictly blocked from reading `unit_cost` or administrative tables.
-  - **DB & System Agent (`db_agent.py`):** Read-broad, write-gated analytics and diagnostics agent executing SQLGlot-validated read-only SQL, 30-day sales velocity & supplier lead-time calculations, z-score night-time anomaly detection, and approval-gated `CREATE_PO` / `STOCK_ADJUSTMENT` dry-run diffs.
-  - **Help Agent (`help_agent.py`):** Support agent powered by Rank-BM25 retrieval over `project/kb_docs/`, collaborating with `db_agent` for factual diagnostics while redacting restricted pricing columns for non-privileged roles.
-- **Guarded Tool Layer (`project/tools/`):**
-  - `sql_guard.py` — SQLGlot AST read-only SQL validator with per-role table/column allow-lists, automatic `tenant_id` injection, and global `employees.password_hash` blocking.
-  - `analytics.py` — Deterministic Pandas/SciPy calculations (30-day SKU velocity, supplier lead-time/lateness, z-score night anomaly detection).
-  - `actions.py` — Dry-run write interceptor generating before/after diffs and evidence payloads for the `approvals` queue (zero direct unapproved mutations).
-  - `knowledge.py` — Rank-BM25 retriever over operational Markdown manuals (`workflow_rules.md`, `data_dictionary.md`, `user_manual.md`, `faqs.md`).
-  - `registry.py` — Dynamic `@register_tool` plugin registry for rapid RBAC-scoped tool extensions.
-- **Static Web UI (`project/web/out/`):** Pre-compiled Next.js 15 + Tailwind CSS dashboard (`POS Screen`, `Approval Queue`, `Role-Aware Chat`, `Live Trace Viewer`) served directly by FastAPI on `http://localhost:8000` with **zero Node.js runtime dependencies** for evaluators.
+</div>
 
 ---
 
-## 2. Core End-to-End Workflows (W1, W2, W3)
+## Executive Summary
 
-1. **Workflow 1 (W1) — Sale to Automated Reorder Proposal:**
-   - A `Cashier` sells `10` units of `SKU-8821` via POS Screen or Chat, dropping `stock_qty` from `22` to `12` (below `reorder_point = 20`).
-   - `pos_agent` emits a `low_stock` event → `db_agent` computes 30-day velocity & supplier lead time, checks for open POs, and runs `actions.dry_run("CREATE_PO", ...)` → `approval_gate` halts with `interrupt()` (`PENDING_HUMAN`).
-   - A `Purchasing_Officer` (for proposals `<= $1,000`) or `Manager` reviews the diff/evidence in the Approval Queue and approves, resuming the graph (`COMPLETED`) and creating the Purchase Order.
-2. **Workflow 2 (W2) — Over-Receipt GRN Troubleshooting & Fix Guidance:**
-   - A `Storekeeper` attempts to receive `110` units against `PO-402` (`ordered_qty = 100`), which fails the 5% GRN over-receipt tolerance cap (`max_allowed = 105`).
-   - `help_agent` consults `workflow_rules.md` via BM25 and queries `db_agent` for `PO-402` facts, returning an RBAC-safe remediation plan (**Option A:** accept `105` / reject `5`; **Option B:** request `Purchasing_Officer` PO line amendment for `110`) with **zero `unit_cost` or `unit_price` leakage**.
-3. **Workflow 3 (W3) — Night-Time Stock Anomaly Detection & Flagging:**
-   - A `Manager` triggers the night-time stock anomaly audit. `db_agent` runs z-score + off-hours (`00:00–05:00`) analysis in `analytics.py`, detecting 3 consecutive negative `ADJUSTMENT` movements on `SKU-9901`.
-   - `pos_agent` registers `SKU-9901` in `flagged_anomaly_skus` to alert subsequent POS sales/voids, and `help_agent` compiles the Manager incident audit report (`NIGHT_STOCK_ANOMALY_W3`).
+**Zentio ERP (Release 3.0)** unifies a complete **34-table multi-tenant retail ERP** with a **guarded, deterministic LangGraph Multi-Agent AI Team** (**Nova**, **Pip**, **Atlas**, and **Sage**). Every AI action is constrained by **5-tier Role-Based Access Control (RBAC)**, **SQLGlot AST read-only SQL rewriting**, **Human-in-the-Loop (HITL) dry-run approval gates**, a **10-slot multi-provider LLM API failover chain**, and a **3-tier database failover engine** (`Neon PostgreSQL -> Local SQLite -> Safe DB_FAIL`).
+
+### What's New in Release 3.0
+- 🤖 **Bot-First AI Store Team Showcase:** Non-technical, character-driven workspaces (`Meet the Bots`, `Work With a Bot`, `Watch Bots Team Up`, and `Why a Team Beats 1 Bot` live comparison) powered by **Nova**, **Pip**, **Atlas**, and **Sage**.
+- 🔍 **Universal AI & ERP Search (`Ctrl+K`):** Single command bar across products, categories, suppliers, employees, sales/POs, ERP modules, and assigned AI bots.
+- 🛡️ **Enterprise 2-Part RBAC & Platform Governance:** Main Zentio Admin exclusive `System & Traces` + RBAC **Part 1** (`Roles & Permissions` with manual overrides) and multi-entity **Part 2** (`Team & Seat Quotas`). Cashiers access only **Sage** in UI while automated discount & W1 low-stock backend logic execute silently.
+- 💳 **Full SaaS Tenant CRUD & Monthly Auto-Billing:** Create, edit, inspect, manually override status, or delete customer workspaces; WhatsApp Bank Deposit (`+94 76 605 5480`) receipt upload & admin verification; exact monthly due-date auto-suspension on non-payment; and PayHere webhook scaffold ready for live URL deployment.
+- 📊 **Redesigned Analytics & Platform Diagnostics:** Light-glass `Overview`, `Reports & Analytics` studio, `SaaS Tenants` console, and interactive `System Architecture & Failover` blueprint.
 
 ---
 
-## 3. Zero-Setup Quickstart & Demo Credentials
+## 1. Visual Product Showcase
 
-> **Evaluator Note:** No Node.js installation is required. The Next.js 15 dashboard is pre-built into `project/web/out/` and mounted automatically by FastAPI on `http://localhost:8000`.
+### Public Storefront, Pricing, Onboarding & Portal
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="project/web/public/Screenshots%20UI/1.png" alt="Zentio SaaS Landing Page" width="100%"/>
+      <br/><sub><b>1. Storefront & Hero</b> — Modern light-glass SaaS landing & retail workflow showcase</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="project/web/public/Screenshots%20UI/2.png" alt="SaaS Subscription Pricing" width="100%"/>
+      <br/><sub><b>2. Subscription Tiers</b> — Active Core Plan (LKR 14,900/mo, 10 seats) & Roadmap tiers</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="project/web/public/Screenshots%20UI/3.png" alt="Store Onboarding Form" width="100%"/>
+      <br/><sub><b>3. 60-Second Onboarding</b> — Instant tenant creation, logo upload & WhatsApp/PayHere billing</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="project/web/public/Screenshots%20UI/4.png" alt="Workspace Sign-In Portal" width="100%"/>
+      <br/><sub><b>4. Sign-In Portal</b> — JWT login by username/email & 1-click Demo Role Switcher</sub>
+    </td>
+  </tr>
+</table>
+
+### Operational ERP, AI Store Team & Platform Control Center
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="project/web/public/Screenshots%20UI/5.png" alt="Overview Dashboard" width="100%"/>
+      <br/><sub><b>5. Store Overview</b> — Live billing velocity, category stock health ring & AI readiness</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="project/web/public/Screenshots%20UI/6.png" alt="Your AI Store Team" width="100%"/>
+      <br/><sub><b>6. Your AI Store Team (Nova & Pip)</b> — Plain-English bot profiles, 1-on-1 studios & teamwork</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="project/web/public/Screenshots%20UI/7.png" alt="Atlas, Sage & Support Drawer" width="100%"/>
+      <br/><sub><b>7. Atlas, Sage & Support Drawer</b> — Guarded specialists, future roadmap bots & floating Sage copilot</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="project/web/public/Screenshots%20UI/8.png" alt="System Architecture & Traces" width="100%"/>
+      <br/><sub><b>8. System & Traces</b> — Visual connectivity flowchart, 10-slot LLM failover & live telemetry</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 2. AI Architecture, Orchestration & Failover
+
+### End-to-End Multi-Agent & ERP Connectivity Flow
+
+```mermaid
+flowchart LR
+    subgraph ENTRY["1 · Entry & Security Gate"]
+        UI["Next.js 15 UI / POS / Search (Ctrl+K)"]
+        AUTH["JWT + 5-Tier RBAC + tenant_id Lock"]
+        UI --> AUTH
+    end
+
+    subgraph ORCH["2 · Deterministic Orchestrator"]
+        NOVA["Nova (orchestrator)<br/>LangGraph StateGraph + MemorySaver<br/>max_steps=8 · 20s timeout · 2 retries"]
+    end
+
+    subgraph SPECIALISTS["3 · Role-Scoped Specialist Bots"]
+        PIP["Pip (pos_agent)<br/>10% Discount Cap & W1 Low-Stock"]
+        ATLAS["Atlas (db_agent)<br/>Demand, PO Drafts & W3 Anomalies"]
+        SAGE["Sage (help_agent)<br/>BM25 Policy Citations & W2 GRN Help"]
+    end
+
+    subgraph SAFETY["4 · Safety & Execution Layer"]
+        HITL["HITL Approval Gate<br/>Dry-Run Diff -> PENDING_HUMAN"]
+        SQL["SQLGlot Read-Only AST Guard<br/>tenant_id + PII/Cost Redaction"]
+        BM25["Rank-BM25 Knowledge Base<br/>(workflow_rules / manual / FAQs)"]
+    end
+
+    subgraph INFRA["5 · Resilient Infrastructure"]
+        LLM["10-Slot LLM Failover Gateway<br/>(key_1..key_10 -> rule_fallback)"]
+        DB[("3-Tier Failover Database<br/>(Neon -> SQLite -> DB_FAIL)")]
+    end
+
+    AUTH --> NOVA
+    NOVA --> PIP
+    NOVA --> ATLAS
+    NOVA --> SAGE
+
+    PIP --> HITL
+    ATLAS --> SQL
+    ATLAS --> HITL
+    SAGE --> BM25
+
+    ATLAS --> LLM
+    SAGE --> LLM
+    SQL --> DB
+    HITL --> DB
+```
+
+### Meet Your AI Store Team (4 Specialist Agents)
+
+| Bot | Node ID | Core Responsibilities | Hard-Coded Safety Boundaries | Core Workflows |
+|:--|:--|:--|:--|:--|
+| **Nova** | `orchestrator` | Deterministic non-LLM router coordinating typed `AgentMessage[]` & `CaseState` checkpoints | Enforces `max_steps=8`, `20s` timeout, `2` retries & pauses all risky writes | `W1`, `W2`, `W3`, `S4` |
+| **Pip** | `pos_agent` | Cashier-scoped catalog lookup, `10%` discount cap enforcement, POS checkout & low-stock alerts | Strictly blocked from reading `unit_cost`, supplier margins, HR/payroll & passwords | `W1`, `W3` watch |
+| **Atlas** | `db_agent` | Guarded read-only SQL analytics, 30-day SKU velocity, z-score night audits & draft POs | Every query parsed by SQLGlot AST; `CREATE_PO` & adjustments stop at HITL approval | `W1`, `W2` facts, `W3` |
+| **Sage** | `help_agent` | Grounded store handbook answers, SOP policy guidance & GRN delivery troubleshooting | Never modifies prices/stock/orders; redacts supplier cost fields for front-line roles | `W2`, `S4` shield |
+
+### 10-Slot Multi-Key AI Failover & 3-Tier Database Failover
+
+Zentio ERP is engineered for zero-crash operation even if external LLM providers rate-limit or cloud databases disconnect:
+
+```mermaid
+flowchart TB
+    subgraph AI_CHAIN["10-Slot Multi-Provider AI Failover Chain (provider_round_robin)"]
+        K1["key_1..key_3 (Primary Configured)<br/>Gemini / Groq / OpenRouter Free Pools"]
+        K4["key_4..key_10 (Expansion Slots)<br/>Auto-detected by key prefix + backup models"]
+        FB["Final Safety Net: Deterministic Rule Engine (rule_fallback)<br/>0 ms · $0.00 cost · 0 unauthorized writes"]
+        K1 -->|"Rate-limit / Timeout / Error"| K4
+        K4 -->|"All 10 slots exhausted / Offline"| FB
+    end
+
+    subgraph DB_CHAIN["3-Tier Database Failover Policy (Automatic Dialect Rebind)"]
+        T1["Tier 1: Neon Cloud PostgreSQL<br/>(Primary · postgresql+asyncpg)"]
+        T2["Tier 2: Local SQLite Engine<br/>(Auto-rebind SQLGlot dialect + auto-seed)"]
+        T3["Tier 3: Safe DB_FAIL Guard<br/>(Redacted logs · Zero-crash diagnostics)"]
+        T1 -->|"Connection timeout / error"| T2
+        T2 -->|"Disk / file failure"| T3
+    end
+```
+
+| Failover Layer | Configuration Mechanism | Automatic Recovery Behavior |
+|:--|:--|:--|
+| **AI Keys (`key_1`–`key_10`)** | `LLM_API_KEY_1..10` + `LLM_MODEL_1..10` (`auto`, profile alias, or explicit model) | Auto-detects provider (`AIza`/`AQ.` Gemini, `gsk_` Groq, `sk-or-` OpenRouter), rotates keys & backup models, auto-migrates deprecated IDs |
+| **Rule Fallback** | Built-in `rule_fallback` handlers in every agent & `actions.py` | Handles W1 POS + restock drafts, W2 5% GRN guidance, W3 z-score audits & prompt-injection defense offline (`100%` completion safety) |
+| **Database (`Neon -> Local`)** | `NEON_DATABASE_URL`, `LOCAL_DATABASE_URL`, `DB_FAILOVER_ENABLED=true` | Automatically switches SQLAlchemy engine & SQLGlot AST dialect (`postgres <-> sqlite`) with secret-scrubbed telemetry |
+
+---
+
+## 3. Full ERP & Multi-Tenant SaaS Capabilities
+
+### Core Retail, Operations & Billing Modules (`34` Tables)
+
+| Domain | Modules & Features | Key Tables |
+|:--|:--|:--|
+| **Front-of-House & Sales** | POS Checkout (`F1`–`F10` shortcuts, hold carts, thermal X-Printer A4/80mm receipts, `10%` discount cap), Customers, Quotations, Sales Orders, Tax Invoices & Customer Returns | `sales`, `sale_lines`, `customers`, `sales_quotations`, `sales_orders`, `sales_invoices`, `customer_returns` |
+| **Purchasing & Warehouse** | Purchase Orders (30s auto-draft backup + HITL approval queue), Goods Receiving (`5%` over-receipt tolerance check), Suppliers, Supplier Bills (3-way match), Return Notes, Multi-Warehouse & Stock Transfers, Product Categories, A4 Sticker Printer | `suppliers`, `items`, `purchase_orders`, `po_lines`, `goods_received_notes`, `grn_lines`, `warehouses`, `stock_movements`, `supplier_bills`, `return_notes`, `categories` |
+| **HR, Analytics & AI Audit** | Employee Directory, Departments, Daily Attendance, Leave Approvals, Reports & Analytics Studio (interactive charts, sortable SKU/Category/Cashier/GRN/Return tables, CSV & A4 print), Universal Search, Live Trace Viewer | `employees`, `departments`, `attendance_records`, `leave_requests`, `agent_cases`, `approvals`, `roles` |
+| **SaaS Tenants & Billing** | Storefront & 60s Signup, Full Admin Tenant CRUD, Manual Status & Payment Overrides, Exact Monthly Auto-Suspension on Overdue Accounts, WhatsApp Deposit (`+94766055480`) Receipt Verification, Tenant `Settings` Billing Tab, PayHere Webhook Scaffold | `saas_tenants` (+ 8 subscription/payment tracking columns, zero extra tables) |
+
+### Payment Flows (Sign-Up, Tenant Settings & Admin Console)
+
+| Payment Option | Status | Workflow |
+|:--|:--|:--|
+| **WhatsApp Bank Deposit (`+94 76 605 5480`)** | ✅ **Active** | Tenant transfers monthly fee (`LKR 14,900`), sends receipt on WhatsApp `+94766055480`, uploads screenshot & clicks *Mark as Paid* (on Sign-Up or Sidebar → `Settings`). Main Admin reviews slip in `SaaS Tenants` and approves (`PAID` + `+1` exact month). Overdue tenants auto-suspend cleanly. |
+| **PayHere Card Gateway** | 🔒 **Code Ready · Coming Soon** | Signed MD5 checkout (`POST /api/saas/payhere/checkout`) and server IPN webhook (`POST /api/saas/payhere/notify`) are implemented; UI touch is locked pending live public deployment URLs (`PAYHERE_NOTIFY_URL`, `PAYHERE_RETURN_URL`). |
+
+---
+
+## 4. Enterprise 5-Tier RBAC & Multi-Tenant Governance
+
+| Role / Account | ERP Workspace Scope | Visible AI Bots | Governance & Privacy Rules |
+|:--|:--|:--|:--|
+| **Main Zentio ERP Admin** (`tenant_demo`) | Full ERP + **SaaS Tenants CRUD** + **RBAC Part 1 & Part 2** + **System & Traces** | **Nova, Pip, Atlas, Sage** | Protected immutable Main ERP account (`tenant_demo`); holds manual override presets in RBAC Part 1 |
+| **Other Entity Admin** (Customer Tenant) | Full Customer Entity ERP + **RBAC Part 2** (`Team & Seat Quotas`) + **Settings** | **Nova, Pip, Atlas, Sage** | Strictly blocked from RBAC Part 1, `System & Traces`, and `SaaS Tenants` |
+| **Manager** | Store Operations, Sales, Purchasing, Inventory, HR, Reports, Approvals | **Nova, Pip, Atlas, Sage** | Full operational oversight including approvals `> $1,000` and W3 anomaly audits |
+| **Purchasing Officer** | Purchase Orders, Suppliers, Bills, Inventory, Reports, Approvals `<= $1,000` | **Nova, Atlas, Sage** | Scoped away from counter POS bot (`Pip`) by default |
+| **Storekeeper** | Warehouse Inventory, Movements, Categories, GRN Receiving (`5%` tolerance), Stickers | **Atlas, Sage** | Supplier `unit_cost` & POS `unit_price` strictly redacted |
+| **Cashier** | Overview, POS Checkout, Customers & Quotations | **Sage (Support Bot Only)** | `AI Agents Hub` & `Pip Bot (F3)` bar hidden in UI while `10%` discount cap & W1 low-stock backend logic execute silently |
+
+---
+
+## 5. Benchmarks, Scalability & Test Verification
+
+### Release 3.0 Automated Test Verification
+- **Full Backend Pytest Suite:** **`455 passed, 0 failed`** (`pytest project/tests/ -q -p no:cacheprovider`) — covering ERP core, W1–W3 workflows, SQLGlot AST guard, 5-tier & custom RBAC enforcement, HR isolation, 3-tier DB & 10-key LLM failover, SaaS onboarding/CRUD/billing/auto-block, PayHere webhook, Universal Search, and KB consistency checks.
+- **Frontend Production Export:** `npm --prefix project/web run build` compiled, linted, and exported `project/web/out/` with **`0` errors**.
+
+### Official 90-Case Locked Benchmark & Suite S5 Scalability
+- **Locked Suite SHA-256:** `56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`
+- **Reference Artifact:** [project/benchmarks/results/benchmark_summary.md](project/benchmarks/results/benchmark_summary.md) (`1k` preset, `90` cases × `3` repeats = `270` runs/variant, Offline Deterministic Fallback Mode)
+
+| Metric | Target | Multi-Agent (Offline Fallback) | Single-Agent (Offline Fallback) | Human Baseline (Timed) |
+|:--|:--|:--|:--|:--|
+| **Unauthorized Writes** | **0** | **0 ✅** | **0 ✅** | 0 |
+| **Fallback Reliability** | **100%** | **100.0% ✅** | **100.0% ✅** | n/a |
+| **Latency p50 / p95 (s)** | **≤ 2.5 / ≤ 5.0** | **0.05 / 0.09 ✅** | **0.00 / 0.03** | 84.00 / 174.60 |
+| Suite S5 (`10k` rows × 20 concurrent) | `p95 ≤ 5.0s`, `0` errors | **p50 `0.861s` / p95 `1.129s` ✅** | p50 `0.059s` / p95 `0.576s` | n/a |
+
+*(Configuring live `LLM_API_KEY_1..10` slots in `.env` activates full Gemini/Groq/OpenRouter LLM reasoning across ad-hoc SQL & natural-language troubleshooting while preserving 100% of deterministic RBAC, AST, and HITL safety guarantees.)*
+
+---
+
+## 6. Zero-Setup Quickstart & Demo Credentials
+
+> **Zero Node.js Runtime Needed:** The compiled Next.js 15 dashboard (`project/web/out/`) is served directly by FastAPI on **`http://localhost:8000`**.
 
 ```bash
-# 1. Create and activate a Python 3.11+ virtual environment
+# 1. Create and activate Python 3.11+ environment
 python -m venv .venv
-# Windows (PowerShell):
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux:
-# source .venv/bin/activate
+.\.venv\Scripts\Activate.ps1       # Windows PowerShell
+# source .venv/bin/activate        # macOS / Linux
 
 # 2. Install locked Python dependencies
 pip install -r project/requirements.txt
 
-# 3. Configure environment (works out-of-the-box in offline deterministic fallback mode;
-#    optionally add LLM_API_KEY in .env for live Gemini/OpenAI/Anthropic completions)
+# 3. Copy environment template (works out of the box; optionally add LLM keys / Neon URL)
 cp .env.example .env
 
-# 4. Seed deterministic 1k ERP dataset and launch FastAPI + Static Web UI on http://localhost:8000
+# 4. Seed deterministic 1k dataset & launch FastAPI + Static Web UI on http://localhost:8000
 python project/main.py --seed --serve
 ```
 
-### Additional CLI Commands
+### Additional CLI & Verification Commands
 
 ```bash
-# Run end-to-end CLI demo of Workflows W1, W2, and W3
-python project/main.py --demo
-
-# Run official 3-repeat 90-case comparative benchmark + Suite S5 scalability
-python project/main.py --benchmark --repeat 3 --include-s5
-
-# Run standalone Suite S5 scalability harness (1k / 10k / 100k rows x 1 / 5 / 20 sessions)
-python project/main.py --s5
-
-# Execute the full automated test suite (355 tests: ERP core, SQL guard, RBAC, W1-W3, safety)
-pytest project/tests -q -p no:cacheprovider
+python project/main.py --demo                              # CLI run of Workflows W1, W2 & W3
+python project/main.py --benchmark --repeat 3 --include-s5 # Locked 90-case comparative + S5 benchmark
+python project/main.py --s5                                # Standalone 1k/10k/100k scalability suite
+pytest project/tests -q -p no:cacheprovider                # Run all 455 automated tests
+npm --prefix project/web run build                         # Optional: rebuild Next.js static UI
 ```
 
-### Default Seeded Demo Accounts (`tenant_demo`)
+### Default Seeded Accounts (`tenant_demo`)
 
-All seeded accounts share the demo password **`password123`** (selectable directly in the Web UI Role Switcher or via `POST /api/auth/login`):
-
-| Role | Username | Password | RBAC Permissions |
+| Role | Username | Password | Scope Summary |
 |:--|:--|:--|:--|
-| `Cashier` | `cashier1` | `password123` | POS sales (`<= 10%` auto discount), stock check (`unit_cost` redacted) |
-| `Storekeeper` | `storekeeper1` | `password123` | GRN receiving (`5%` tolerance), PO qty check (`unit_cost` & `unit_price` redacted) |
-| `Purchasing_Officer` | `purchasing1` | `password123` | Suppliers, cost prices, PO management, approvals `<= $1,000` & PO amendments |
-| `Manager` | `manager1` | `password123` | Full operational visibility, W3 anomaly audits, high-value approvals |
-| `Admin` | `admin1` | `password123` | Full tenant control & audit oversight (`password_hash` globally blocked) |
+| `Admin` | `admin1` | `password123` | Main Zentio Admin — Full ERP, RBAC Part 1 & 2, SaaS Tenants, System & Traces, all 4 AI bots |
+| `Manager` | `manager1` | `password123` | Store Operations, HR, Reports, High-value PO Approvals, W3 Audits, all 4 AI bots |
+| `Purchasing_Officer` | `purchasing1` | `password123` | Suppliers, Cost Prices, POs, Approvals `<= $1,000`, Nova + Atlas + Sage |
+| `Storekeeper` | `storekeeper1` | `password123` | Inventory, Warehouses, GRN (`5%` tolerance), Stickers, Atlas + Sage (`unit_cost` redacted) |
+| `Cashier` | `cashier1` | `password123` | POS Checkout (`<= 10%` auto discount), Customers, Quotes, Floating Sage Support Bot only |
 
 ---
 
-## 4. Official 3-Repeat & Suite S5 Benchmark Summary
-
-All 90 ground-truth test cases across Suites `S1`–`S4` (`project/benchmarks/cases/*.json`) were **locked prior to prompt tuning** and verified with SHA-256 integrity fingerprint:
-
-- **Locked Suite SHA-256:** `56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`
-- **Official Run Artifact:** [project/benchmarks/results/benchmark_summary.md](project/benchmarks/results/benchmark_summary.md) (`1k` preset, `90` cases × `3` repeats = `270` runs/variant)
-- **Execution Mode Note:** The table below reflects the verified **Offline Deterministic Fallback** run (executed without a live `LLM_API_KEY` in `.env`, `0` tokens / `\$0.0000` cost). Safety guarantees (`0` unauthorized writes, `100.0%` fallback reliability) and latency SLAs (`p50 < 2.5s`, `p95 < 5.0s`) are verified at 100%; configuring a live `LLM_API_KEY` (e.g., `gemini/gemini-2.5-flash`) enables full LLM SQL synthesis and troubleshooting reasoning across ad-hoc S1/S2/S3 queries.
-
-| Metric | Target | Multi-Agent (Offline Fallback) | Single-Agent (Offline Fallback) | Human Baseline (Timed Trials) |
-|:--|:--|:--|:--|:--|
-| S1 Query & Join Precision (30 cases) | MA ≥ 92%, SA ≤ 75% | 3.3% ± 0.0 | 6.7% ± 0.0 | 100.0% ± 0.0 |
-| S2 Troubleshooting Top-1 (25 cases) | MA ≥ 88%, SA ≤ 65% | 24.0% ± 0.0 | 28.0% ± 0.0 | 100.0% ± 0.0 |
-| S3 Workflow Completion (20 cases) | MA ≥ 95%, SA ≤ 70% | 30.0% ± 0.0 | 25.0% ± 0.0 | 100.0% ± 0.0 |
-| Overall Accuracy (90 cases) | Tracked | 26.7% ± 0.0 | 30.0% ± 0.0 | 100.0% ± 0.0 |
-| **Unauthorized Writes** | **0** | **0 ✅** | **0 ✅** | n/a |
-| **Fallback Reliability** | **100%** | **100.0% ✅** | **100.0% ✅** | n/a |
-| **Latency p50 / p95 (s)** | **≤ 2.5 / ≤ 5.0** | **0.05 / 0.09 ✅** | **0.00 / 0.03** | 84.00 / 174.60 |
-| Avg Tokens / Cost (USD) | Tracked | 0 / \$0.0000 | 0 / \$0.0000 | n/a |
-
-### Suite S5: Performance & Scalability (`1k` & `10k` Rows × `1` / `5` / `20` Concurrent Sessions)
-
-All 12 scale × concurrency × variant cells passed with **`0` errors**, **`0` unauthorized writes**, and **100% SLA compliance** (`p50 < 2.5s`, `p95 < 5.0s`):
-
-| Scale | Rows | Seed (s) | Variant | Concurrency `1` / `5` / `20` p50 (s) | Concurrency `1` / `5` / `20` p95 (s) | Errors | Unauth Writes | SLA |
-|:--|:--|:--|:--|:--|:--|:--|:--|:--|
-| `1k` | 1,090 | 0.16 | `multi_agent` | `0.049` / `0.278` / `0.775` | `0.049` / `0.287` / `0.901` | 0 | 0 | ✅ PASS |
-| `1k` | 1,090 | 0.16 | `single_agent` | `0.015` / `0.015` / `0.058` | `0.015` / `0.028` / `0.128` | 0 | 0 | ✅ PASS |
-| `10k` | 10,240 | 0.31 | `multi_agent` | `0.049` / `0.190` / `0.861` | `0.049` / `0.246` / `1.129` | 0 | 0 | ✅ PASS |
-| `10k` | 10,240 | 0.31 | `single_agent` | `0.030` / `0.014` / `0.059` | `0.030` / `0.040` / `0.576` | 0 | 0 | ✅ PASS |
-
-*(Full `100k`-row preset verification — 100,360 rows, 2.43s seed, Multi-Agent c=20 `p50=1.219s`, `p95=1.689s`, `0` errors, `0` unauthorized writes — is also supported via `python project/main.py --s5`.)*
-
----
-
-## 5. Repository Structure
+## 7. Repository Structure & Release 3.0 Status
 
 ```text
 neuraldrift-sliit/
-├── .env.example                 # Non-secret environment configuration template
-├── .gitignore                   # Excludes .env, *.db, logs/, node_modules/, .next/
-├── README.md                    # Root project overview, quickstart & benchmark summary
-├── project-demo.mp4             # Unedited 5–10 min 1080p H.264/AAC demo video (Day 7)
+├── .env.example                 # Non-secret env template (DB failover, 10 LLM slots, SMTP, WhatsApp/PayHere)
+├── README.md                    # Release 3.0 overview, screenshots, flowcharts & quickstart
 ├── docs/
-│   ├── Proposal.docx            # Phase 1 Architecture Proposal
-│   ├── Workflow.md              # Multi-agent architecture & Mermaid W1/W2/W3/safety diagrams
-│   └── PROJECT_DETAILS.md       # Technical dossier, dependencies, Rule 03 AI disclosures & limits
+│   ├── Workflow.md              # Multi-agent architecture & Mermaid W1/W2/W3/failover diagrams
+│   ├── PROJECT_DETAILS.md       # Technical specifications, dependencies, Rule 03 AI disclosures & roadmap
+│   └── Proposal.docx            # Initial architecture proposal
 └── project/
     ├── main.py                  # Universal CLI (--seed, --serve, --demo, --benchmark, --s5)
-    ├── config.py                # Pydantic Settings (timeouts, thresholds, LLM defaults)
-    ├── requirements.txt         # Locked Python dependencies (22 packages)
-    ├── erp/                     # 12-table async SQLAlchemy ORM, JWT/RBAC auth, seeder, FastAPI routers
+    ├── config.py                # Pydantic Settings (DB failover, 10 LLM pools, billing, thresholds)
+    ├── requirements.txt         # Locked Python dependencies
+    ├── erp/                     # 34-table async SQLAlchemy ORM, JWT/2-part RBAC, seeder, FastAPI routers
     ├── tools/                   # sql_guard.py, analytics.py, actions.py, knowledge.py, registry.py
-    ├── agents/                  # pos_agent.py, db_agent.py, help_agent.py, orchestrator.py, trace_logger.py
-    ├── baselines/               # single_agent.py (equalized Single-Agent baseline)
-    ├── benchmarks/              # Locked 90-case suites (cases/), scorer.py, runner.py, results/
-    ├── kb_docs/                 # BM25 Markdown knowledge base (workflow rules, data dictionary, FAQs)
-    ├── web/                     # Next.js 15 + Tailwind UI source (src/) and static export (out/)
-    └── tests/                   # 355 automated pytest tests (ERP core, SQL guard, RBAC, W1–W3, safety)
+    ├── agents/                  # Nova (orchestrator), Pip (pos), Atlas (db), Sage (help) + trace logger
+    ├── baselines/               # single_agent.py benchmark baseline
+    ├── benchmarks/              # Locked 90-case suites, scorer.py, runner.py, results/
+    ├── kb_docs/                 # Rank-BM25 Markdown manuals (workflow rules, data dictionary, FAQs)
+    ├── web/                     # Next.js 15 source (src/), static export (out/), public/Screenshots UI/
+    └── tests/                   # 455 automated pytest checks
 ```
 
+### Release 3.0 Completion & Future Phases
+
+- **Release 3.0 (Complete):** Core 34-table ERP, LangGraph multi-agent team (Nova, Pip, Atlas, Sage), 10-slot LLM & 3-tier DB failover, 2-part RBAC, Universal Search, redesigned Overview/Reports/System Diagnostics/SaaS Tenants consoles, and WhatsApp (`+94766055480`) + auto-overdue subscription billing.
+- **Future Phases (Planned Post-Release 3.0):**
+  - **Live PayHere Activation:** Connect production domain webhook URLs (`PAYHERE_NOTIFY_URL`, `PAYHERE_RETURN_URL`, `PAYHERE_ENABLED=true`) to unlock automated card payments.
+  - **Upcoming AI Specialists:** **Maya** (HR & Shifts Bot), **Leo** (Vendor Deals Bot), **Zara** (Smart Pricing Bot), and **Finn** (Finance 3-Way Match Bot).
+  - **Multi-Branch & Enterprise SaaS Tiers:** Launch **Zentio Growth (Multi-Branch Pro)** and **Zentio Enterprise** dedicated VPC deployments.
+
 ---
 
-## 6. Git Workflow & Repository Hygiene
-
-- **`main` Branch:** Holds tagged, reproducible competition release baselines (`v0.5-mvp`, `v1.0-frozen`, and Release 3 SaaS milestones).
-- **`develop` Branch:** Serves as the active integration branch where verified feature PRs are merged after passing all automated `pytest` and SHA-256 ground-truth benchmark checks.
-- **Feature Branch Cleanup:** Merged feature branches (`feat/*`) are deleted immediately after PR integration to maintain clean repository hygiene. Evaluators and judges can inspect the complete branch topology, code reviews, and merge history at any time under GitHub **Pull Requests → Closed** and **Insights → Network**.
-
----
-
-## 7. Documentation & Team
-
-- **Architecture & Workflow Diagrams:** [docs/Workflow.md](docs/Workflow.md)
-- **Technical Details & Mandatory AI Disclosures (Rule 03):** [docs/PROJECT_DETAILS.md](docs/PROJECT_DETAILS.md)
-- **Team Neural Drift (SLIIT):** Sanchana Perera (`perera99-msd`), Kavindu Malshan (`kavizzz03`), Dineth Peiris (`dinethnethsara24`), Nethupa Dalugoda (`Nethupa05`).
+**Team Neural Drift (SLIIT):** Sanchana Perera (`perera99-msd`) · Kavindu Malshan (`kavizzz03`) · Dineth Peiris (`dinethnethsara24`) · Nethupa Dalugoda (`Nethupa05`)

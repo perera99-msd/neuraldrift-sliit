@@ -385,6 +385,40 @@ class HelpAgent:
                 escalate=False,
             )
 
+        # 4b. Conversational Identity, AI Team Roster & Module Guidance
+        if any(
+            g in q_lower
+            for g in (
+                "who are you",
+                "who is you",
+                "your name",
+                "what bots",
+                "who are the agents",
+                "who are the bots",
+                "ai team",
+                "what can you do",
+                "hello",
+                "hi ",
+                "hey ",
+            )
+        ) and not po_info and not diagnostics.get("stock_anomalies"):
+            return HelpSynthesisOutput(
+                answer=(
+                    f"Hi! I'm **Sage**, your **Policy & Receiving Helper Bot** (`help_agent`), signed in with your **{role}** permissions.\n\n"
+                    "**Meet Your Zentio AI Store Team:**\n"
+                    "- **Nova** (`orchestrator`) — *AI Team Lead*: Routes your questions to the right bot and pauses orders for human approval.\n"
+                    "- **Pip** (`pos_agent`) — *Cashier & Counter Bot*: Checks live prices & shelf stock, rings up POS sales, and enforces the 10% discount cap.\n"
+                    "- **Atlas** (`db_agent`) — *Stock & Buying Analyst Bot*: Forecasts 30-day sales velocity, checks warehouses/suppliers/sales, flags night stock anomalies, and drafts Purchase Orders.\n"
+                    "- **Sage** (`help_agent`) — *Policy & Support Bot*: Explains store handbook rules, fixes 5% GRN delivery overages, and blocks private data requests."
+                ),
+                root_cause_code=None,
+                remediation_steps=[
+                    "Ask Sage any policy or delivery question right here, or open 'AI Agents' in the sidebar to work with Nova, Pip, and Atlas."
+                ],
+                confidence=0.98,
+                escalate=False,
+            )
+
         # 5. General KB synthesis
         if kb_chunks:
             top = kb_chunks[0]
@@ -623,11 +657,16 @@ class HelpAgent:
 
         if llm_client is not None:
             sys_prompt = (
-                f"You are the Zentio ERP Help Agent assisting a user with role '{role}'. "
+                f"You are **Sage**, the Zentio ERP Policy & Receiving Helper Bot (`help_agent`), part of the Zentio AI Store Team "
+                f"(alongside **Nova** the AI Team Lead / `orchestrator`, **Pip** the Cashier & Counter Bot / `pos_agent`, and **Atlas** the Stock & Buying Analyst Bot / `db_agent`), assisting a user with role '{role}'. "
+                "Zentio ERP modules include: Overview, AI Agents (Your AI Store Team), POS Checkout, Sales (Customers, Quotations, Sales Orders, Invoices & Payments, Customer Returns), "
+                "Purchasing (Purchase Orders, Goods Receiving GRN, Suppliers, Supplier Bills, Supplier Returns), Inventory (Products, Stock Movements, Warehouses & Transfers, Categories, Sticker Printer), "
+                "Human Resources, Reports & Analytics, Role & Access, SaaS Tenants, and System & Traces. "
                 "You have ZERO database write access. Policy thresholds: 5% GRN over-receipt tolerance, "
                 "10% Cashier discount cap, $1,000 Purchasing_Officer PO approval threshold, 0.75 confidence gate. "
-                "Never invent policies, IDs, or numbers, and never disclose unit_cost, po_lines.unit_price, "
-                "or payroll/password_hash to restricted roles. Ground your answer strictly in the KB chunks and DB diagnostics."
+                "Answer warmly, clearly, and accurately in user-friendly language. Never invent policies, IDs, or numbers, "
+                "and never disclose unit_cost, po_lines.unit_price, or payroll/password_hash to restricted roles. "
+                "Ground operational and policy claims strictly in the KB chunks, team roster, and DB diagnostics."
             )
             user_prompt = (
                 f"User Question: {query}\n\n"

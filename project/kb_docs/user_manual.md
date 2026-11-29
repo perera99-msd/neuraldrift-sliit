@@ -1,20 +1,37 @@
 # Zentio ERP — User Manual
 
-Step-by-step guides for each role. The web interface (http://localhost:8000) has four main screens: **POS Screen**, **Approval Queue**, **Role-Aware Chat**, and **Live Trace Viewer**. What you can see depends on your role. For rules and numbers see workflow_rules.md; for table fields see data_dictionary.md.
+Step-by-step guides for each role across the full Zentio ERP platform. Your AI Store Team includes four specialist bots: **Nova** (AI Team Lead / `orchestrator`), **Pip** (Cashier & Counter Bot / `pos_agent`), **Atlas** (Stock & Buying Analyst Bot / `db_agent`), and **Sage** (Policy & Receiving Helper Bot / `help_agent`).
+
+The web workspace includes:
+- **Overview**: Executive KPIs, revenue & category charts, stock health, and AI Store Team quick actions.
+- **AI Agents (Your AI Store Team)**: Meet **Nova**, **Pip**, **Atlas**, and **Sage**, work with any specialist bot 1-on-1, watch multi-bot teamwork live, and compare team performance.
+- **POS Checkout**: Barcode/SKU point-of-sale terminal, cash/card/mobile payments, thermal receipts, and **Pip** counter assistant.
+- **Sales Suite**: **Customers**, **Quotations** (with 1-click conversion to orders), **Sales Orders** (confirm & dispatch), **Invoices & Payments**, and **Customer Returns** (credit notes & restock/scrap).
+- **Purchasing Suite**: **Purchase Orders & Approvals**, **Goods Receiving (GRN)**, **Suppliers**, **Supplier Bills** (3-way PO/GRN match), and **Supplier Returns**.
+- **Inventory Suite**: **Products** catalog, **Stock Movements** ledger, **Warehouses & Transfers**, **Product Categories**, and **Sticker Printer** (A4 barcode labels).
+- **Human Resources**: Employee directory, departments, daily attendance check-in/out, and leave approvals.
+- **Reports & Analytics**, **Role & Access (RBAC)**, **SaaS Tenants**, and **System & Traces** (backend health, LLM failover, and live agent traces).
+
+What you can see depends on your role. For rules and numbers see workflow_rules.md; for table fields see data_dictionary.md.
 
 ## Signing In
 
 1. Open http://localhost:8000.
 2. Enter your username and password. The system issues a login token valid for 480 minutes (8 hours).
 3. Your role (Cashier, Storekeeper, Purchasing_Officer, Manager, or Admin) is shown in the header. Menus and data are limited to that role.
-4. After 8 hours, sign in again.
+4. Press `Ctrl + K` at any time to use **Universal Search** across products, employees, categories, suppliers, customers, warehouses, orders, and AI bots.
+5. After 8 hours, sign in again.
 
-## Role-Aware Chat (all roles)
+## Your AI Store Team & Support Chat (all roles)
 
-1. Open the chat panel and type your question in plain language, for example "Why can't I save this GRN for PO-402?".
-2. The Help Agent answers using the knowledge base and facts your role may see.
+1. Click the floating **Ask Sage · Support Bot** button in the bottom-right corner for instant store policy, staff access, and delivery (GRN) troubleshooting.
+2. Open **AI Agents** in the left sidebar to work directly with:
+   - **Nova** (`orchestrator`) — AI Team Lead who coordinates multi-bot tasks and pauses risky actions for human approval.
+   - **Pip** (`pos_agent`) — Cashier & Counter Bot for item price/stock checks, POS checkouts, 10% discount rule checks, and W1 low-stock alerts.
+   - **Atlas** (`db_agent`) — Stock & Buying Analyst Bot for 30-day sales velocity, slow movers, supplier reliability, warehouse/sales analytics, W3 night anomaly checks, and dry-run Purchase Order proposals.
+   - **Sage** (`help_agent`) — Policy & Receiving Helper Bot for handbook guidance, W2 5% GRN over-receipt resolution, and privacy/injection protection.
 3. If you ask for data your role cannot access (for example a Cashier asking for `unit_cost`), you get "Permission Denied".
-4. If the answer shows low confidence (below 0.75) it is marked for human review.
+4. If an answer shows low confidence (below 0.75) or proposes creating/amending an order, it pauses for human review.
 
 ## Cashier Guide
 

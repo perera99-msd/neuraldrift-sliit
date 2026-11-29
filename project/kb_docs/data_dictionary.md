@@ -36,6 +36,11 @@ Relationships: referenced by `goods_received_notes.received_by`, `stock_movement
 
 - `id`, `tenant_id`.
 - `name`: supplier name.
+- `contact_person`: primary vendor contact person name.
+- `address`: vendor street/billing address.
+- `email`: vendor email address.
+- `phone`: vendor mobile/contact number.
+- `landline`: optional vendor landline number.
 - `avg_lead_time_days`: average days between ordering and delivery.
 - `reliability_score`: a number from 0.0 (unreliable) to 1.0 (fully reliable).
 
@@ -179,6 +184,246 @@ Multi-tenant SaaS business workspace registrations, subscription plans, branding
 - `approved_by`: username of the Platform Admin who decided the registration.
 - `created_at`: UTC timestamp when the business registered.
 
+## Table: po_draft_backups
+
+Temporary 30-second auto-saved purchase order draft backups isolated from `purchase_orders`.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `employee_id`: foreign key to `employees.id`.
+- `editing_po_id`: optional ID of an existing PO being edited.
+- `po_number_preview`: previewed PO number at the time of backup.
+- `supplier_id`: selected supplier ID.
+- `expected_date`: optional expected delivery date.
+- `notes`: draft notes.
+- `lines_json`: JSON array of draft line items.
+- `updated_at`: UTC timestamp of the last auto-backup.
+
+## Table: categories
+
+Product category master table used for inventory classification and new-item PO entry.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `name`: unique category name within the tenant.
+- `description`: optional category description.
+- `created_at`: UTC timestamp when the category was created.
+
+## Table: return_notes
+
+Supplier-wise quality check failure and stock return note headers.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `return_number`: unique return note number (`RN-YYYYMMDD-XXXX`).
+- `supplier_id`: foreign key to `suppliers.id`.
+- `grn_id`: optional foreign key to `goods_received_notes.id`.
+- `po_id`: optional foreign key to `purchase_orders.id`.
+- `reasons_json`: JSON array of quality failure reasons.
+- `notes`: optional inspection remarks.
+- `total_returned_qty`: sum of returned units.
+- `created_by`: employee ID.
+- `created_at`: UTC timestamp.
+
+## Table: return_note_lines
+
+Line items returned to a supplier on a return note.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `return_note_id`: foreign key to `return_notes.id`.
+- `item_id`: foreign key to `items.id`.
+- `returned_qty`: quantity returned and deducted from stock.
+- `unit_cost`: unit cost at the time of return.
+- `reasons_json`: JSON array of per-line quality failure reasons.
+
+## Table: departments
+
+Organisational departments with optional department head linkage.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `name`: unique department name within the tenant.
+- `description`: optional department description.
+- `head_id`: optional foreign key to `employees.id`.
+- `created_at`: UTC timestamp when the department was created.
+
+## Table: attendance_records
+
+Daily attendance entries per employee with check-in/out times and status.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `employee_id`: foreign key to `employees.id`.
+- `date`: attendance date (unique per tenant and employee).
+- `check_in`: optional UTC check-in timestamp.
+- `check_out`: optional UTC check-out timestamp.
+- `status`: attendance status enum (`PRESENT`, `ABSENT`, `LATE`, `HALF_DAY`, `ON_LEAVE`).
+- `work_hours`: optional computed work duration in hours.
+- `notes`: optional attendance remarks.
+- `recorded_by`: foreign key to `employees.id` who recorded the entry.
+- `created_at`: UTC creation timestamp.
+- `updated_at`: UTC last-update timestamp.
+
+## Table: leave_requests
+
+Employee leave requests with Manager/Admin approval workflow.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `employee_id`: foreign key to `employees.id`.
+- `leave_type`: leave category enum (`ANNUAL`, `SICK`, `CASUAL`, `UNPAID`, `EMERGENCY`).
+- `start_date`: leave start date.
+- `end_date`: leave end date.
+- `days_count`: total requested leave days.
+- `reason`: optional leave justification.
+- `status`: approval status enum (`PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`).
+- `reviewer_id`: optional foreign key to `employees.id` who reviewed the request.
+- `decision_note`: optional reviewer note.
+- `created_at`: UTC creation timestamp.
+- `updated_at`: UTC last-update timestamp.
+
+## Table: warehouses
+
+Physical warehouse, sales floor, or storage branch locations.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `code`: unique warehouse code per tenant (e.g. `WH-MAIN`).
+- `name`: warehouse display name.
+- `address`, `contact_person`, `phone`: warehouse contact details.
+- `capacity`: nominal unit storage capacity.
+- `is_default`, `is_active`: operational flags.
+- `created_at`: UTC creation timestamp.
+
+## Table: warehouse_stocks
+
+Per-warehouse item stock balance allocation.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `warehouse_id`: foreign key to `warehouses.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`: allocated on-hand units in the warehouse.
+- `updated_at`: UTC last-update timestamp.
+
+## Table: stock_transfers
+
+Inter-warehouse stock transfer orders.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `transfer_number`: unique transfer document code.
+- `from_warehouse_id`, `to_warehouse_id`: foreign keys to `warehouses.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`: transferred quantity.
+- `status`: transfer status (`DRAFT`, `COMPLETED`, `CANCELLED`).
+- `notes`, `created_by`, `created_at`: audit metadata.
+
+## Table: supplier_bills
+
+Vendor invoices and accounts payable with 3-way PO/GRN matching.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `bill_number`: unique bill code per tenant.
+- `vendor_invoice_ref`: external supplier invoice reference.
+- `supplier_id`, `po_id`, `grn_id`: foreign keys to `suppliers`, `purchase_orders`, and `goods_received_notes`.
+- `issue_date`, `due_date`: billing dates.
+- `subtotal`, `tax_amount`, `total_amount`, `amount_paid`: payable amounts.
+- `payment_method`, `payment_reference`, `match_status`, `status`: settlement and 3-way match status.
+- `notes`, `created_by`, `created_at`: audit metadata.
+
+## Table: customers
+
+B2B, wholesale, distributor, and retail customer accounts.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `customer_code`: unique customer code per tenant.
+- `name`, `customer_type`, `contact_person`, `email`, `phone`, `address`, `tax_id`: CRM profile fields.
+- `price_tier`, `credit_limit`, `payment_terms_days`, `is_active`, `notes`, `created_at`: commercial terms.
+
+## Table: sales_quotations
+
+Customer price quotations convertible into sales orders.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `quote_number`: unique quotation number per tenant.
+- `customer_id`: foreign key to `customers.id`.
+- `valid_until`, `subtotal`, `discount_pct`, `tax_pct`, `total_amount`, `status`, `notes`, `converted_order_id`, `created_by`, `created_at`: quotation header fields.
+
+## Table: sales_quotation_lines
+
+Line items within a customer sales quotation.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `quotation_id`: foreign key to `sales_quotations.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`, `unit_price`: quoted line quantity and unit price.
+
+## Table: sales_orders
+
+B2B and wholesale sales orders with dispatch stock deduction.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `order_number`: unique order number per tenant.
+- `customer_id`, `quotation_id`, `warehouse_id`: foreign keys to `customers`, `sales_quotations`, and `warehouses`.
+- `delivery_date`, `shipping_address`, `subtotal`, `discount_pct`, `tax_pct`, `total_amount`, `status`, `notes`, `created_by`, `created_at`: order header fields.
+
+## Table: sales_order_lines
+
+Line items within a sales order.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `order_id`: foreign key to `sales_orders.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`, `unit_price`: ordered line quantity and unit price.
+
+## Table: sales_invoices
+
+Commercial and tax sales invoices with accounts receivable payment tracking.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `invoice_number`: unique invoice number per tenant.
+- `customer_id`, `order_id`: foreign keys to `customers` and `sales_orders`.
+- `issue_date`, `due_date`, `subtotal`, `discount_pct`, `tax_pct`, `total_amount`, `amount_paid`, `payment_method`, `payment_reference`, `status`, `notes`, `created_by`, `created_at`: invoice header fields.
+
+## Table: sales_invoice_lines
+
+Line items billed on a commercial sales invoice.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `invoice_id`: foreign key to `sales_invoices.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`, `unit_price`: billed line quantity and unit price.
+
+## Table: customer_returns
+
+Customer sales return and credit note headers.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `credit_note_number`: unique credit note number per tenant.
+- `customer_id`, `invoice_id`, `pos_sale_id`: foreign keys to `customers`, `sales_invoices`, and `sales`.
+- `disposition`, `total_refund`, `reason`, `status`, `notes`, `created_by`, `created_at`: return disposition (`RESTOCK` or `DAMAGED_SCRAP`) and credit note metadata.
+
+## Table: customer_return_lines
+
+Line items within a customer return / credit note.
+
+- `id`: integer primary key (auto-increment).
+- `tenant_id`: tenant identifier.
+- `customer_return_id`: foreign key to `customer_returns.id`.
+- `item_id`: foreign key to `items.id`.
+- `quantity`, `unit_price`: returned line quantity and unit price.
+
 ## Relationship Summary
 
 - `suppliers` 1 → N `purchase_orders` 1 → N `po_lines` N → 1 `items`.
@@ -192,8 +437,8 @@ Multi-tenant SaaS business workspace registrations, subscription plans, branding
 | Field | Allowed values |
 |:--|:--|
 | `employees.role` | `Cashier`, `Storekeeper`, `Purchasing_Officer`, `Manager`, `Admin` |
-| `purchase_orders.status` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PARTIALLY_RECEIVED`, `RECEIVED`, `CLOSED` |
-| `stock_movements.movement_type` | `SALE`, `GRN`, `ADJUSTMENT`, `RETURN` |
+| `purchase_orders.status` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PARTIALLY_RECEIVED`, `RECEIVED`, `CLOSED`, `CANCELLED` |
+| `stock_movements.movement_type` | `SALE`, `GRN`, `ADJUSTMENT`, `RETURN`, `TRANSFER` |
 | `agent_cases.status` | `ACTIVE`, `PENDING_HUMAN`, `COMPLETED`, `FAILED` |
 | `approvals.status` | `PENDING`, `APPROVED`, `REJECTED` |
 
