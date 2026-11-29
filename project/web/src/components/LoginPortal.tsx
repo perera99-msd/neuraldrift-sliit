@@ -91,12 +91,12 @@ export function LoginPortal({
     void submit(username.trim(), password, "manual");
   }
 
-  function handleDemo(role: Role, demoUsername: string) {
+  function handleDemo(role: Role, demoUsername: string, demoPassword?: string) {
     if (backendDown) {
       onOfflineDemo(role);
       return;
     }
-    void submit(demoUsername, DEMO_PASSWORD, role, defaultTenant);
+    void submit(demoUsername, demoPassword ?? DEMO_PASSWORD, role, defaultTenant);
   }
 
   return (
@@ -364,7 +364,7 @@ export function LoginPortal({
                         key={r.role}
                         type="button"
                         disabled={busy !== null}
-                        onClick={() => handleDemo(r.role, r.username)}
+                        onClick={() => handleDemo(r.role, r.username, r.demoPassword)}
                         title={`Sign in as ${r.label}`}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-[#4F46E5] disabled:opacity-50"
                       >
