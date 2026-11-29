@@ -311,7 +311,7 @@ export default function ZentioWorkspacePage() {
         return;
       }
       setRoleSwitching(true);
-      const res = await loginWithCredentials(meta.username, DEMO_PASSWORD);
+      const res = await loginWithCredentials(meta.username, meta.demoPassword ?? DEMO_PASSWORD);
       setRoleSwitching(false);
       if (res.ok && res.session) {
         setSession(res.session);

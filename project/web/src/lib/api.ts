@@ -96,7 +96,10 @@ export async function loginAsDemoRole(
     const resp = await fetch(apiUrl("/api/auth/login"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: meta.username, password: "password123" }),
+      body: JSON.stringify({
+        username: meta.username,
+        password: meta.demoPassword ?? "password123",
+      }),
     });
     if (!resp.ok) {
       return { token: null, online: false, username: meta.username };

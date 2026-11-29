@@ -231,7 +231,7 @@ export function SaasOnboardingForm({
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
                     placeholder="Nimal Perera"
-                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-8.5 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
                   />
                 </div>
               </div>
@@ -248,7 +248,7 @@ export function SaasOnboardingForm({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="owner@company.lk"
-                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-8.5 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
                   />
                 </div>
               </div>
@@ -267,7 +267,7 @@ export function SaasOnboardingForm({
                     value={businessName}
                     onChange={(e) => setBusinessName(e.target.value)}
                     placeholder="Lanka Fresh Mart"
-                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-8.5 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
                   />
                 </div>
               </div>
@@ -285,7 +285,7 @@ export function SaasOnboardingForm({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Min. 6 characters"
-                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-8.5 pr-9 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-9 pr-9 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
                   />
                   <button
                     type="button"
@@ -326,7 +326,7 @@ export function SaasOnboardingForm({
                     value={businessPhone}
                     onChange={(e) => setBusinessPhone(e.target.value)}
                     placeholder="+94 11 234 5678"
-                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-8.5 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
                   />
                 </div>
               </div>
@@ -345,7 +345,7 @@ export function SaasOnboardingForm({
                     value={businessAddress}
                     onChange={(e) => setBusinessAddress(e.target.value)}
                     placeholder="Colombo 03"
-                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-8.5 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+                    className="h-[34px] w-full rounded-xl border border-slate-200 bg-slate-50/55 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4F46E5] focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
                   />
                 </div>
               </div>

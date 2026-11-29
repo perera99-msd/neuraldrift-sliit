@@ -365,6 +365,7 @@ export type AgentTarget = "auto" | "pos_agent" | "db_agent" | "help_agent";
 export interface RoleMeta {
   role: Role;
   username: string;
+  demoPassword?: string;
   label: string;
   scopeSummary: string;
   canViewCost: boolean;
@@ -406,7 +407,8 @@ export const ROLE_DIRECTORY: RoleMeta[] = [
   },
   {
     role: "Admin",
-    username: "admin1",
+    username: "rootadmin",
+    demoPassword: "demo123",
     label: "Admin",
     scopeSummary: "Full tenant control & audit oversight (password_hash globally blocked)",
     canViewCost: true,
