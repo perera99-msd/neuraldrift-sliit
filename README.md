@@ -4,8 +4,10 @@
 
 **Deterministic Multi-Agent AI Operating System & Multi-Tenant SaaS ERP for Modern Retail**
 
-[![Release](https://img.shields.io/badge/Release-v3.1.0-4F46E5?style=flat-square)](#)
-[![Track](https://img.shields.io/badge/Innodata_AI_Catalyst_'26-Team_Neural_Drift_(SLIIT)-0F766E?style=flat-square)](#)
+[![Release](https://img.shields.io/badge/Release-v3.1.0-4F46E5?style=flat-square)](https://github.com/perera99-msd/neuraldrift-sliit/releases/tag/v3.1.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0EA5E9?style=flat-square)](LICENSE)
+[![CI/CD](https://github.com/perera99-msd/neuraldrift-sliit/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/perera99-msd/neuraldrift-sliit/actions/workflows/ci-cd.yml)
+[![Deploy Azure](https://github.com/perera99-msd/neuraldrift-sliit/actions/workflows/deploy-azure.yml/badge.svg?branch=main)](https://github.com/perera99-msd/neuraldrift-sliit/actions/workflows/deploy-azure.yml)
 [![Tests](https://img.shields.io/badge/Pytest-455_Passed-16A34A?style=flat-square)](#5-benchmarks-scalability--test-verification)
 [![Database](https://img.shields.io/badge/ORM-34_Multi--Tenant_Tables-2563EB?style=flat-square)](#3-full-erp--multi-tenant-saas-capabilities)
 [![Safety](https://img.shields.io/badge/Unauthorized_Writes-0_Guaranteed-15803D?style=flat-square)](#2-ai-architecture-orchestration--failover)
@@ -26,12 +28,33 @@
 
 **Zentio ERP (Release 3.1)** unifies a complete **34-table multi-tenant retail ERP** with a **guarded, deterministic LangGraph Multi-Agent AI Team** (**Nova**, **Pip**, **Atlas**, and **Sage**). Every AI action is constrained by **5-tier Role-Based Access Control (RBAC)**, **SQLGlot AST read-only SQL rewriting**, **Human-in-the-Loop (HITL) dry-run approval gates**, a **10-slot multi-provider LLM API failover chain**, and a **3-tier database failover engine** (`Neon PostgreSQL -> Local SQLite -> Safe DB_FAIL`).
 
-### What's New in Release 3.0
+<details>
+<summary><b>📑 Table of Contents</b> (Click to expand navigation)</summary>
+
+- [Executive Summary](#executive-summary)
+- [What's New in Release 3.0 & 3.1](#whats-new-in-release-30--31)
+- [1. Visual Product Showcase](#1-visual-product-showcase)
+- [2. AI Architecture, Orchestration & Failover](#2-ai-architecture-orchestration--failover)
+- [3. Full ERP & Multi-Tenant SaaS Capabilities](#3-full-erp--multi-tenant-saas-capabilities)
+- [4. Enterprise 5-Tier RBAC & Multi-Tenant Governance](#4-enterprise-5-tier-rbac--multi-tenant-governance)
+- [5. Benchmarks, Scalability & Test Verification](#5-benchmarks-scalability--test-verification)
+- [6. Zero-Setup Quickstart & Demo Credentials](#6-zero-setup-quickstart--demo-credentials)
+- [7. Technology Stack & REST API Surface](#7-technology-stack--rest-api-surface)
+- [8. Free Cloud Deployment & GitHub Actions CI/CD](#8-free-cloud-deployment--github-actions-cicd)
+- [9. Documentation Hub & Repository Structure](#9-documentation-hub--repository-structure)
+- [Release 3.1 (v3.1.0) — Live Production & Demo Deployment Showcase](#release-31-v310--live-production--demo-deployment-showcase)
+- [10. Contributing, Security & License](#10-contributing-security--license)
+
+</details>
+
+### What's New in Release 3.0 & 3.1
+- ☁️ **Dual-Cloud Production Deployment (`v3.1.0`):** Automated zero-downtime CD to **Azure Container Apps** (`East Asia`) via **Docker Hub** alongside a **Render Free Web Service** blueprint, backed by **Neon PostgreSQL 18.7**.
 - 🤖 **Bot-First AI Store Team Showcase:** Non-technical, character-driven workspaces (`Meet the Bots`, `Work With a Bot`, `Watch Bots Team Up`, and `Why a Team Beats 1 Bot` live comparison) powered by **Nova**, **Pip**, **Atlas**, and **Sage**.
 - 🔍 **Universal AI & ERP Search (`Ctrl+K`):** Single command bar across products, categories, suppliers, employees, sales/POs, ERP modules, and assigned AI bots.
 - 🛡️ **Enterprise 2-Part RBAC & Platform Governance:** Main Zentio Admin exclusive `System & Traces` + RBAC **Part 1** (`Roles & Permissions` with manual overrides) and multi-entity **Part 2** (`Team & Seat Quotas`). Cashiers access only **Sage** in UI while automated discount & W1 low-stock backend logic execute silently.
 - 💳 **Full SaaS Tenant CRUD & Monthly Auto-Billing:** Create, edit, inspect, manually override status, or delete customer workspaces; WhatsApp Bank Deposit (`+94 76 605 5480`) receipt upload & admin verification; exact monthly due-date auto-suspension on non-payment; and PayHere webhook scaffold ready for live URL deployment.
 - 📊 **Redesigned Analytics & Platform Diagnostics:** Light-glass `Overview`, `Reports & Analytics` studio, `SaaS Tenants` console, and interactive `System Architecture & Failover` blueprint.
+- 🧪 **Cross-Platform CI & UTC Date Hardening:** Cross-platform Linux/Windows SHA-256 benchmark verification and UTC timezone alignment in PO date filters (`455 passed, 0 failed`).
 
 ---
 
@@ -266,7 +289,7 @@ npm --prefix project/web run build                         # Optional: rebuild N
 
 | Role | Username | Password | Scope Summary |
 |:--|:--|:--|:--|
-| `Admin` | `admin1` | `password123` | Main Zentio Admin — Full ERP, RBAC Part 1 & 2, SaaS Tenants, System & Traces, all 4 AI bots |
+| `Admin` | `admin1` *(or `rootadmin` / `demo123` on Live UI Demo Button)* | `password123` | Main Zentio Admin — Full ERP, RBAC Part 1 & 2, SaaS Tenants, System & Traces, all 4 AI bots |
 | `Manager` | `manager1` | `password123` | Store Operations, HR, Reports, High-value PO Approvals, W3 Audits, all 4 AI bots |
 | `Purchasing_Officer` | `purchasing1` | `password123` | Suppliers, Cost Prices, POs, Approvals `<= $1,000`, Nova + Atlas + Sage |
 | `Storekeeper` | `storekeeper1` | `password123` | Inventory, Warehouses, GRN (`5%` tolerance), Stickers, Atlas + Sage (`unit_cost` redacted) |
@@ -274,37 +297,93 @@ npm --prefix project/web run build                         # Optional: rebuild N
 
 ---
 
-## 7. Free Cloud Deployment & GitHub Actions CI/CD
+## 7. Technology Stack & REST API Surface
+
+### Full-Stack Architecture Summary
+
+| Layer | Technologies | Architectural Role |
+| :--- | :--- | :--- |
+| **Backend Core** | Python `3.11+`, FastAPI `0.115+`, Uvicorn, Pydantic v2 | Single-port async REST gateway serving `/api/*`, OpenAPI `/docs`, and static UI `/` |
+| **Multi-Agent AI** | LangGraph (`StateGraph`, `MemorySaver`), LiteLLM | Deterministic orchestrator (`max_steps=8`, `interrupt()` HITL gates) + 10-slot LLM failover |
+| **Security & Guards** | SQLGlot AST, bcrypt, HS256 JWT, 2-Part RBAC | Read-only AST SQL rewriting with `tenant_id` injection, column redaction & cost masking |
+| **Analytics & RAG** | Pandas, NumPy, SciPy, `rank-bm25` | 30-day SKU velocity, z-score night shrinkage detection, and grounded SOP citations |
+| **Database Layer** | SQLAlchemy 2.0 Async, `asyncpg`, `aiosqlite` | Dialect-portable **34-table** ORM with `Neon PostgreSQL -> SQLite -> DB_FAIL` failover |
+| **Frontend UI** | Next.js 15, React 19, Tailwind CSS, Framer Motion, Lucide | Pre-compiled static export (`project/web/out/`) with 80mm/58mm X-Printer receipt printing |
+| **DevOps & Cloud** | Docker, GitHub Actions, Azure Container Apps, Render, Docker Hub | Multi-stage builds, automated 455-test + SHA-256 quality gates, dual-cloud rollout |
+
+### Modular REST API Surface (14 Routers / 130+ Endpoints)
+
+All endpoints enforce JWT Bearer authentication (except storefront/signup/public `/api/health`) and strict `tenant_id` scoping. Full request/response contracts are documented in **[`docs/API_REFERENCE.md`](docs/API_REFERENCE.md)**:
+
+- **Auth & Sessions:** `/api/auth` (`login`, `tenants`, `login-emails`, `me`, `me/permissions`)
+- **AI Collective & Benchmarks:** `/api/agent` (`chat`, `resume`, `traces`, `catalog`, `compare`, `benchmarks`) & `/api/approvals`
+- **Universal Search:** `/api/search` (`Ctrl+K` unified query across SKUs, suppliers, employees, POs, invoices, and bots)
+- **Retail POS & Sales CRM:** `/api/pos` (`items`, `paginated`, `sales`, `receipt`, `void`) & `/api/sales` (`customers`, `quotations`, `orders`, `invoices`, `returns`)
+- **Supply Chain & Warehousing:** `/api/po`, `/api/purchasing` (`bills`, `pay`), `/api/grn` (`returns`, `5%` tolerance), `/api/stock`, `/api/warehouses` (`stocks`, `transfers`)
+- **HR, RBAC & SaaS Billing:** `/api/hr` (`employees`, `attendance`, `leave`, `departments`), `/api/rbac` (2-part roles/tasks/quotas/users), `/api/saas` (`register`, CRUD, WhatsApp deposit proofs, PayHere IPN)
+
+---
+
+## 8. Free Cloud Deployment & GitHub Actions CI/CD
 
 Zentio ERP is engineered for **$0/month free-tier cloud hosting** via a single-port multi-stage [`Dockerfile`](Dockerfile) (Port `8000`) and automated CI/CD:
 
-- **Automated CI/CD ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)):** Runs all **455 backend Pytest checks**, the **Next.js 15 static export build**, and the **locked 90-case benchmark SHA-256 integrity gate** on every push/PR, followed by an optional secret-gated Render deploy hook on `main`.
+- **Automated CI/CD ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)):** Runs all **455 backend Pytest checks**, the **Next.js 15 static export build**, and the cross-platform **locked 90-case benchmark SHA-256 integrity gate** on every push/PR, followed by an optional secret-gated Render deploy hook on `main`.
+- **Azure Container Apps CD ([`.github/workflows/deploy-azure.yml`](.github/workflows/deploy-azure.yml)):** Builds & pushes `dimalshxperera/zentio-erp` to Docker Hub and triggers zero-downtime updates to Azure Container App `zentio-erp` in `ZentioERP-RG`.
 - **Render Free Blueprint ([`render.yaml`](render.yaml)):** 1-click free Docker Web Service (`plan: free`, `healthCheckPath: /api/health`) paired with **Neon Serverless PostgreSQL (Free Tier)** as Tier-1 DB and automatic SQLite Tier-2 failover.
 - **Step-by-Step Guide ([`docs/FREE_CLOUD_DEPLOYMENT.md`](docs/FREE_CLOUD_DEPLOYMENT.md)):** Full walkthrough for **Render Free + Neon**, **Azure for Students**, and **Vercel Hobby** notes (including handling Render's 15-min cold start before live demos).
 
 ---
 
-## 8. Repository Structure & Release 3.0 Status
+## 9. Documentation Hub & Repository Structure
+
+### Complete Documentation Index
+
+| Document | Purpose |
+| :--- | :--- |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Complete engineering blueprint, 34-table ERD, failover flowcharts, Dockerfile & CI/CD gates |
+| [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) | Full REST API specification across all 14 FastAPI routers (130+ endpoints) |
+| [`docs/Workflow.md`](docs/Workflow.md) | LangGraph orchestration architecture, CaseState/Approval state machines & W1/W2/W3 sequence diagrams |
+| [`docs/PROJECT_DETAILS.md`](docs/PROJECT_DETAILS.md) | Technical disclosures, third-party licenses, AI tool transparency & benchmark methodology |
+| [`docs/FREE_CLOUD_DEPLOYMENT.md`](docs/FREE_CLOUD_DEPLOYMENT.md) | Zero-cost cloud hosting guide (Azure Container Apps, Render Free, Neon PG, GitHub Secrets) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Versioned release history (`v0.5-mvp` -> `v1.0-frozen` -> `v3.0.0` -> `v3.1.0`) |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branching rules, local setup, multi-tenant/HITL coding guidelines & PR verification checklist |
+| [`SECURITY.md`](SECURITY.md) | Defense-in-depth security architecture & responsible vulnerability disclosure policy |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Contributor Covenant v2.1 community standards |
+| [`LICENSE`](LICENSE) | MIT Open-Source License |
+
+### Repository Tree
 
 ```text
 neuraldrift-sliit/
-├── .github/workflows/ci-cd.yml  # Free GitHub Actions CI/CD (tests, Next.js build, SHA-256 lock, Render hook)
+├── .github/
+│   ├── workflows/
+│   │   ├── ci-cd.yml            # Free GitHub Actions CI/CD (tests, Next.js build, SHA-256 lock, Render hook)
+│   │   └── deploy-azure.yml     # Automated Docker Hub build + Azure Container Apps CD
+│   ├── ISSUE_TEMPLATE/          # Bug report & feature request GitHub templates
+│   └── PULL_REQUEST_TEMPLATE.md # PR quality & security hygiene checklist
 ├── .env.example                 # Non-secret env template (DB failover, 10 LLM slots, SMTP, WhatsApp/PayHere)
 ├── Dockerfile                   # Multi-stage single-port production container (Next.js static + FastAPI)
 ├── render.yaml                  # Render Free Web Service blueprint (plan: free, /api/health)
-├── README.md                    # Release 3.0 overview, screenshots, flowcharts & quickstart
+├── LICENSE                      # MIT License
+├── CHANGELOG.md                 # Release history (v0.5-mvp through v3.1.0)
+├── CONTRIBUTING.md              # Developer onboarding & PR guidelines
+├── SECURITY.md                  # Security architecture & vulnerability disclosure policy
+├── CODE_OF_CONDUCT.md           # Contributor Covenant v2.1
+├── README.md                    # Release 3.1 overview, screenshots, live URLs, flowcharts & quickstart
 ├── project-demo.mp4             # 5–10 min walkthrough demonstration video (H.264/AAC, <= 100 MB)
 ├── docs/
 │   ├── Proposal.docx            # Initial architecture proposal
 │   ├── Workflow.md              # Multi-agent architecture & Mermaid W1/W2/W3/failover diagrams
 │   ├── PROJECT_DETAILS.md       # Technical specifications, dependencies, Rule 03 AI disclosures & roadmap
 │   ├── ARCHITECTURE.md          # Complete system architecture, 34-table ERD, Docker & CI/CD blueprint
+│   ├── API_REFERENCE.md         # Complete REST endpoint reference (14 routers)
 │   └── FREE_CLOUD_DEPLOYMENT.md # 100% free deployment guide (Render + Neon, Azure for Students, Vercel note)
 └── project/
     ├── main.py                  # Universal CLI (--seed, --serve, --demo, --benchmark, --s5)
     ├── config.py                # Pydantic Settings (DB failover, 10 LLM pools, billing, thresholds)
     ├── requirements.txt         # Locked Python dependencies
-    ├── erp/                     # 34-table async SQLAlchemy ORM, JWT/2-part RBAC, seeder, FastAPI routers
+    ├── erp/                     # 34-table async SQLAlchemy ORM, JWT/2-part RBAC, seeder, 14 FastAPI routers
     ├── tools/                   # sql_guard.py, analytics.py, actions.py, knowledge.py, registry.py
     ├── agents/                  # Nova (orchestrator), Pip (pos), Atlas (db), Sage (help) + trace logger
     ├── baselines/               # single_agent.py benchmark baseline
@@ -314,10 +393,10 @@ neuraldrift-sliit/
     └── tests/                   # 455 automated pytest checks
 ```
 
-### Release 3.0 Completion & Future Phases
+### Release 3.0 & 3.1 Completion & Future Phases
 
-- **Release 3.0 (Complete):** Core 34-table ERP, LangGraph multi-agent team (Nova, Pip, Atlas, Sage), 10-slot LLM & 3-tier DB failover, 2-part RBAC, Universal Search, redesigned Overview/Reports/System Diagnostics/SaaS Tenants consoles, and WhatsApp (`+94766055480`) + auto-overdue subscription billing.
-- **Future Phases (Planned Post-Release 3.0):**
+- **Release 3.0 & 3.1 (Complete):** Core 34-table ERP, LangGraph multi-agent team (Nova, Pip, Atlas, Sage), 10-slot LLM & 3-tier DB failover, 2-part RBAC, Universal Search, redesigned Overview/Reports/System Diagnostics/SaaS Tenants consoles, WhatsApp (`+94766055480`) + auto-overdue subscription billing, dual-cloud Azure + Render CI/CD pipelines, and UTC test hardening.
+- **Future Phases (Planned Post-Release 3.1):**
   - **Live PayHere Activation:** Connect production domain webhook URLs (`PAYHERE_NOTIFY_URL`, `PAYHERE_RETURN_URL`, `PAYHERE_ENABLED=true`) to unlock automated card payments.
   - **Upcoming AI Specialists:** **Maya** (HR & Shifts Bot), **Leo** (Vendor Deals Bot), **Zara** (Smart Pricing Bot), and **Finn** (Finance 3-Way Match Bot).
   - **Multi-Branch & Enterprise SaaS Tiers:** Launch **Zentio Growth (Multi-Branch Pro)** and **Zentio Enterprise** dedicated VPC deployments.
@@ -481,3 +560,12 @@ Gemini / Groq / OpenRouter slots (key_1..key_10)
 - **Pandas/SciPy analytics:** Operational velocity, anomaly, and report calculations run through the guarded analytics engine.
 - **Rank-BM25 policy retrieval:** Sage answers are grounded in the workflow, manual, and FAQ knowledge corpus rather than unrestricted free-form claims.
 - **Team attribution:** Zentio ERP is developed and maintained by Team Neural Drift (SLIIT): Sanchana Perera (`perera99-msd`), Kavindu Malshan (`kavizzz03`), Dineth Peiris (`dinethnethsara24`), and Nethupa Dalugoda (`Nethupa05`).
+
+---
+
+## 10. Contributing, Security & License
+
+- **Contributing:** Contributions are welcome! See [`CONTRIBUTING.md`](CONTRIBUTING.md) and our [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for branching conventions (`main` / `develop` / `feat/*`), coding & RBAC standards, and local test verification steps.
+- **Security Policy:** See [`SECURITY.md`](SECURITY.md) for our multi-layer security controls (SQLGlot AST guard, 2-part RBAC, HITL interrupts, secret scrubbing) and how to report vulnerabilities responsibly.
+- **Release History:** See [`CHANGELOG.md`](CHANGELOG.md) for detailed release notes across `v0.5-mvp`, `v1.0-frozen`, `v3.0.0`, and `v3.1.0`.
+- **License:** Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for full terms.

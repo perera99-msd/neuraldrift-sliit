@@ -1,7 +1,9 @@
-# Zentio ERP — 100% Free Cloud Deployment & CI/CD Guide
+# Zentio ERP — Cloud Deployment & Dual CI/CD Guide (`Release 3.1`)
 
-**Team Neural Drift (SLIIT)** | **Innodata AI Catalyst '26 (Finals)**  
-**Cost:** `$0.00 / month` (100% Free-Tier Cloud Infrastructure)
+**Team Neural Drift (SLIIT)** | **Live Production Endpoints:**  
+- **Azure Container Apps (Primary):** [zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/)  
+- **Render Free Web Service (Secondary):** [zentio-erp.onrender.com](https://zentio-erp.onrender.com/)  
+- **Docker Hub Registry:** [dimalshxperera/zentio-erp](https://hub.docker.com/r/dimalshxperera/zentio-erp)
 
 Zentio ERP is packaged as a **single-port container** (`Dockerfile`, Port `8000`) that compiles the Next.js 15 frontend into static files (`project/web/out/`) and serves both the web UI (`/`) and the FastAPI + LangGraph multi-agent backend (`/api/*`) from one lightweight service.
 
@@ -111,13 +113,30 @@ SLIIT students can deploy Zentio ERP on Microsoft Azure with **zero credit card 
 
 ---
 
-## GitHub Actions CI/CD Reference (`.github/workflows/ci-cd.yml`)
+## GitHub Actions Dual CI/CD Reference
 
-GitHub Actions is **100% free** on public repositories (and includes 2,000 free Linux minutes/month on private repositories).
+Zentio ERP automates both continuous integration and multi-cloud deployment using two workflows under `.github/workflows/`:
+
+### 1. `.github/workflows/ci-cd.yml` (Quality Gates & Render Webhook)
 
 | Job | Trigger | What It Verifies |
 | :--- | :--- | :--- |
 | `backend-test` | Push & PR (`main`, `develop`) | Python 3.11 syntax/import check + all **455 Pytest tests** (`0` failures, offline deterministic mode). |
 | `frontend-build` | Push & PR (`main`, `develop`) | Node 20 `npm ci` + `npm run build` + verifies `project/web/out/index.html` static export. |
-| `benchmark-lock` | After `backend-test` & `frontend-build` | Verifies locked 90-case benchmark SHA-256 equals `56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`. |
+| `benchmark-lock` | After `backend-test` & `frontend-build` | Verifies locked 90-case benchmark SHA-256 across both Linux LF (`e205a1b0...`) and Windows CRLF (`56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`). |
 | `render-deploy` | Push to `main` (or manual dispatch) | Sends a `POST` to `secrets.RENDER_DEPLOY_HOOK_URL` if configured; skips cleanly with an informational message if unset. |
+
+### 2. `.github/workflows/deploy-azure.yml` (Docker Hub + Azure Container Apps CD)
+
+Automatically triggers on every push to `main` (or manual dispatch):
+1. Builds the multi-stage [`Dockerfile`](../Dockerfile) (`node:20-alpine` UI build + `python:3.11-slim` FastAPI server).
+2. Pushes `dimalshxperera/zentio-erp:<sha>` and `dimalshxperera/zentio-erp:latest` to Docker Hub.
+3. Authenticates using Microsoft Entra ID service principal (`zentio-erp-github-cd`) and updates Azure Container App `zentio-erp` in resource group `ZentioERP-RG` (`East Asia`, `0.0.0.0:8000`).
+
+### Required Repository Secrets (GitHub Settings -> Actions)
+
+| Secret | Workflow | Purpose |
+| :--- | :--- | :--- |
+| `RENDER_DEPLOY_HOOK_URL` | `ci-cd.yml` | Triggers automatic rebuild/deploy on Render Free Web Service |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | `deploy-azure.yml` | Publishes tagged container images to Docker Hub |
+| `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID` | `deploy-azure.yml` | Service principal credentials for `az containerapp update` |

@@ -1,8 +1,9 @@
-# Zentio ERP — Release 3.0 Project Details & Technical Disclosures
+# Zentio ERP — Release 3.1 Project Details & Technical Disclosures
 
 > **Team Neural Drift (Sri Lanka Institute of Information Technology — SLIIT)**
-> **Competition:** Innodata AI Catalyst '26 — University Track (Multi-Agent AI for Global Problems)
-> **Release:** `v3.0` | **Repository:** `perera99-msd/neuraldrift-sliit`
+> **Release:** `v3.1.0` | **Repository:** `perera99-msd/neuraldrift-sliit` | **License:** MIT
+> **Live Cloud:** [Azure Container Apps](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/) · [Render Production](https://zentio-erp.onrender.com/) · [Docker Hub](https://hub.docker.com/r/dimalshxperera/zentio-erp)
+> **Related Docs:** [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`API_REFERENCE.md`](API_REFERENCE.md) · [`Workflow.md`](Workflow.md) · [`FREE_CLOUD_DEPLOYMENT.md`](FREE_CLOUD_DEPLOYMENT.md) · [`../SECURITY.md`](../SECURITY.md) · [`../CHANGELOG.md`](../CHANGELOG.md)
 
 ---
 
@@ -100,4 +101,4 @@ Executed via `python project/main.py --benchmark --repeat 3 --include-s5` (raw l
 1. **Offline Deterministic Fallback vs. Live LLM Accuracy:** The official reproducible 3-repeat run above executed without a live `LLM_API_KEY` (`0` tokens, `\$0.0000` cost). While deterministic fallbacks guarantee `100%` W1/W2/W3 workflow safety and `0` unauthorized writes, arbitrary natural-language SQL generation across all 30 S1 queries and 25 S2 fault codes requires a live LLM provider key configured in `.env`.
 2. **Multi-Tenancy Enforcement Layer:** Tenant isolation (`tenant_id`) is currently enforced at the ORM, FastAPI dependency, and SQLGlot AST layers (`sql_guard.py`). Production PostgreSQL deployments should additionally enable database-level Row-Level Security (RLS) policies.
 3. **Bounded Multi-Turn Depth:** Orchestration is strictly capped at `max_steps = 8` (`AGENT_MAX_STEPS`) to guarantee bounded latency (`p50 < 2.5s`) and predictable token cost (`MAX_COST_USD_PER_CASE = 0.25`). Complex multi-stage tasks beyond 8 hops escalate cleanly to a human operator.
-4. **Release 3.0 Complete & Future Roadmap (Phase 4+):** All Release 3.0 core capabilities (`34` tables, **Nova/Pip/Atlas/Sage** AI team, 10-slot AI + 3-tier DB failover, 2-part RBAC, SaaS Tenant CRUD, and WhatsApp `+94766055480` monthly billing) are complete and verified (`455 passed` tests). Future phases include live PayHere production webhook activation, additional specialist bots (`Maya`, `Leo`, `Zara`, `Finn`), and multi-branch Growth/Enterprise tiers.
+4. **Release 3.1 Complete & Future Roadmap (Phase 4+):** All Release 3.0 & 3.1 core capabilities (`34` tables, **Nova/Pip/Atlas/Sage** AI team, 10-slot AI + 3-tier DB failover, 2-part RBAC, SaaS Tenant CRUD, WhatsApp `+94766055480` monthly billing, and dual-cloud Azure + Render CI/CD with Docker Hub publishing) are complete and verified (`455 passed` tests, including UTC date-filter hardening). Future phases include live PayHere production webhook activation, additional specialist bots (`Maya`, `Leo`, `Zara`, `Finn`), and multi-branch Growth/Enterprise tiers.

@@ -1,7 +1,7 @@
-# Zentio ERP — Release 3.0 Multi-Agent Architecture & Workflow Specification
+# Zentio ERP — Release 3.1 Multi-Agent Architecture & Workflow Specification
 
-> **Team Neural Drift (SLIIT)** | **Innodata AI Catalyst '26 — University Track**
-> **Architecture (Release 3.0):** Deterministic LangGraph Multi-Agent Orchestrator (**Nova**, **Pip**, **Atlas**, **Sage**) over FastAPI + 34-Table Async SQLAlchemy 2.0 + Next.js 15 Static Export (`project/web/out/` mounted at `http://localhost:8000`)
+> **Team Neural Drift (SLIIT)** | **Release:** `v3.1.0` | **API Spec:** [`API_REFERENCE.md`](API_REFERENCE.md)
+> **Architecture (Release 3.1):** Deterministic LangGraph Multi-Agent Orchestrator (**Nova**, **Pip**, **Atlas**, **Sage**) over FastAPI (14 Routers) + 34-Table Async SQLAlchemy 2.0 + Next.js 15 Static Export (`project/web/out/` mounted at `http://localhost:8000` and live on Azure Container Apps / Render)
 
 ---
 
@@ -18,12 +18,12 @@ flowchart TB
         TRACE_UI["Live Trace Viewer (JSONL Telemetry, Latency/Cost)"]
     end
 
-    subgraph API["FastAPI Layer (project/erp/app.py + JWT 5-Tier RBAC)"]
-        R_AGENT["agent_api.py (/api/agent/chat, /resume, /traces)"]
-        R_POS["pos.py (/api/pos/items, /sales)"]
-        R_PO["po.py (/api/po/...)"]
-        R_GRN["grn.py (/api/grn/...)"]
-        R_STOCK["stock.py (/api/stock/...)"]
+    subgraph API["FastAPI Layer (project/erp/app.py — 14 Routers + JWT 2-Part RBAC)"]
+        R_AGENT["agent_api.py (/api/agent/*)"]
+        R_POS["pos.py & sales.py (/api/pos, /api/sales)"]
+        R_PO["po.py & purchasing.py (/api/po, /api/purchasing)"]
+        R_GRN["grn.py, stock.py & warehouses.py (/api/grn, /stock, /warehouses)"]
+        R_GOV["hr.py, rbac.py, saas.py & search.py"]
         R_APP["approvals.py (/api/approvals/{id}/decision)"]
     end
 

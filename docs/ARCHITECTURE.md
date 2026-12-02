@@ -1,7 +1,8 @@
 # Zentio ERP — Complete System Architecture & Engineering Blueprint
 
-**Team Neural Drift (SLIIT)** | **Innodata AI Catalyst '26 (University Track)**  
-**Platform Version:** `Release 3.0` | **Branch:** `main` / `develop` | **Test Coverage:** `455 passed, 0 failed`  
+**Team Neural Drift (SLIIT)** | **Innodata AI Catalyst '26 — Release 3.1**  
+**Platform Version:** `Release 3.1 (v3.1.0)` | **Branches:** `main` / `develop` | **Test Coverage:** `455 passed, 0 failed`  
+**Live Deployments:** [Azure Container Apps](https://zentio-erp.lemonstone-9301a1f5.eastasia.azurecontainerapps.io/) · [Render Production](https://zentio-erp.onrender.com/) · [Docker Hub](https://hub.docker.com/r/dimalshxperera/zentio-erp)  
 **Benchmark Suite SHA-256:** `56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`  
 **Database Model:** `34 Production ORM Tables` (Multi-Tenant SaaS + Full Enterprise Suite)
 
@@ -30,8 +31,8 @@ flowchart TD
         subgraph ReverseProxyFastAPI ["FastAPI Core Application Server"]
             STATIC_MOUNT["StaticFiles Mount (/)"]
             CORS["CORS & Request Middleware"]
-            HEALTH["Diagnostics & Health Router\n(/api/health, /api/system/diagnostics)"]
-            ROUTERS["11 Modular REST Routers\n(/api/auth, /api/pos, /api/inventory, /api/purchasing,\n/api/sales, /api/rbac, /api/saas, /api/agent, /api/search)"]
+            HEALTH["Health Telemetry Endpoint\n(/api/health)"]
+            ROUTERS["14 Modular REST Routers\n(auth, agent, approvals, search, pos, po, grn,\npurchasing, stock, warehouses, sales, hr, rbac, saas)"]
         end
 
         subgraph SecurityLayer ["Security & RBAC Enforcement"]
@@ -58,7 +59,7 @@ flowchart TD
     end
 
     subgraph ExternalServices ["External Infrastructure & Gateways"]
-        NEON[("Neon Serverless PostgreSQL\n(Primary Cloud DB)")]
+        NEON[("Neon Serverless PostgreSQL 18.7\n(Primary Cloud DB — ap-southeast-1)")]
         GEMINI_API["Google Gemini API Cloud\n(gemini-3.5-flash-lite / 3.8-flash)"]
         GROQ_API["Groq Cloud LLM\n(Fast Fallback Models)"]
         OPENROUTER_API["OpenRouter Free Pool\n(Secondary Model Fallback)"]
@@ -131,12 +132,15 @@ erDiagram
 
     EMPLOYEES ||--o{ SALES : "cashier records"
     EMPLOYEES ||--o{ PURCHASE_ORDERS : "purchaser creates"
+    EMPLOYEES ||--o{ ATTENDANCE_RECORDS : "logs attendance"
+    EMPLOYEES ||--o{ LEAVE_REQUESTS : "submits leave"
     ROLES ||--o{ EMPLOYEES : "assigns permissions"
     
     ITEMS ||--o{ PO_LINES : "ordered in"
     ITEMS ||--o{ GRN_LINES : "received in"
     ITEMS ||--o{ SALE_LINES : "sold in"
     ITEMS ||--o{ STOCK_MOVEMENTS : "tracks changes"
+    ITEMS ||--o{ WAREHOUSE_STOCKS : "stocked in"
     
     PURCHASE_ORDERS ||--o{ PO_LINES : "contains"
     PURCHASE_ORDERS ||--o{ GOODS_RECEIVED_NOTES : "fulfilled by"
@@ -146,58 +150,61 @@ erDiagram
     SALES_INVOICES ||--o{ SALES_INVOICE_LINES : "details"
     
     AGENT_CASES ||--o{ APPROVALS : "triggers"
-    AGENT_CASES ||--o{ AGENT_TRACES : "emits"
 ```
 
-### Table Directory by Business Domain
+### Table Directory by Business Domain (Verified 34 ORM Tables)
 
-#### 1. Platform Governance & SaaS Lifecycle (3 Tables)
-1. `saas_tenants`: Tenant identifier, business legal name, contact email, phone, address, status (`ACTIVE`, `PENDING_APPROVAL`, `SUSPENDED`, `REJECTED`), subscription tier, base package limits (`max_cashiers`, `max_managers`, etc.), `billing_status` (`TRIAL`, `PAID`, `OVERDUE`, `EXEMPT`), `billing_plan`, `monthly_fee_lkr`, `next_payment_due_at`, `payment_method`, and admin review notes.
-2. `saas_payment_proofs`: Storage for manual bank deposit slips submitted via WhatsApp flow (`bank_ref`, `slip_image_url`, `whatsapp_phone`, `review_status`, `reviewed_by`).
-3. `platform_audit_logs`: Immutable security ledger for multi-tenant provisioning, status changes, and administrative actions.
+> For full endpoint contracts consuming these 34 tables, see [`docs/API_REFERENCE.md`](API_REFERENCE.md).
 
-#### 2. Authentication & Dynamic RBAC (3 Tables)
-4. `employees`: User master record (`username`, `email`, `password_hash`, `role` enum, `assigned_role` foreign key, `tenant_id`, `is_active`).
-5. `roles`: Granular custom roles table with base role inheritance (`name`, `description`, `base_role`, `is_system`, `tasks_json`).
-6. `role_task_assignments`: Task permission mapping linking granular capability keys to specific system or custom roles.
+#### 1. Core Auth, RBAC, Departments & SaaS Lifecycle (4 Tables)
+1. `saas_tenants`: Tenant workspace lifecycle (`ACTIVE`, `PENDING_APPROVAL`, `SUSPENDED`, `REJECTED`), base package per-role seat quotas, plus 8 monthly billing/payment columns (`billing_plan`, `billing_status`, `monthly_fee_lkr`, `payment_method`, `next_payment_due_at`, `payment_proof_path`, `payment_reference`, `billing_notes`).
+2. `employees`: User master record (`username`, `email`, `password_hash`, `role` enum, `assigned_role`, `department_id`, `tenant_id`, `is_active`, HR compensation/title fields).
+3. `roles`: Custom and built-in role definitions inheriting a `base_role` with granular JSON task permission sets (`tasks_json`) and unique `(tenant_id, name)`.
+4. `departments`: Organizational hierarchy (`code`, `name`, `manager_id`, `budget`).
 
-#### 3. Multi-Agent AI Subsystem & Approvals (3 Tables)
-7. `agent_cases`: Persisted LangGraph blackboard containing conversational history, active agent nodes, dry-run diffs, and execution status (`OPEN`, `IN_PROGRESS`, `PENDING_HUMAN`, `COMPLETED`, `FAILED`).
-8. `approvals`: Human-in-the-loop review queue rows holding JSON-serialized proposed action parameters, evidence rationales, reviewing user ID, and decision timestamps (`PENDING`, `APPROVED`, `REJECTED`).
-9. `agent_traces`: Append-only execution trace entries capturing tool call telemetry, latency, token consumption, and model routing metadata.
+#### 2. Human Resources Operations (2 Tables)
+5. `attendance_records`: Daily employee check-in/check-out records, status (`PRESENT`, `LATE`, `ABSENT`), and shift notes.
+6. `leave_requests`: Employee leave applications (`ANNUAL`, `CASUAL`, `MEDICAL`) and Manager/Admin approval decisions.
 
-#### 4. Master Item Catalog & Multi-Warehouse Logistics (5 Tables)
-10. `items`: Central SKU registry (`sku`, `name`, `category_id`, `unit_price`, `unit_cost`, `stock_qty`, `reorder_point`, `lead_time_days`, `is_active`).
-11. `item_categories`: Hierarchical merchandise categories for stock organization and tax classification.
-12. `suppliers`: Verified vendor directory (`supplier_code`, `name`, `email`, `lead_time_days`, `rating`, `payment_terms`).
-13. `warehouses`: Physical and logical distribution centers (`code`, `name`, `location`, `capacity_sqft`, `is_active`).
-14. `warehouse_bins`: Granular aisle, shelf, and bin tracking coordinates within warehouses.
+#### 3. Master Catalog & Multi-Warehouse Inventory (5 Tables)
+7. `categories`: Merchandise taxonomy (`name`, `code`, `description`) with SKU associations.
+8. `suppliers`: Verified vendor directory (`supplier_code`, `name`, `contact_person`, `email`, `phone`, `avg_lead_time_days`, `reliability_score`).
+9. `items`: Central SKU registry (`sku`, `name`, `category`, `unit_price`, `unit_cost`, `stock_qty`, `reorder_point`, `safety_stock`, `supplier_id`).
+10. `warehouses`: Physical & logical storage facilities (`code`, `name`, `location`, `is_default`, `is_active`).
+11. `warehouse_stocks`: Per-warehouse SKU stock balance allocation (`warehouse_id`, `item_id`, `quantity`).
 
-#### 5. Purchasing & Inbound Supply Chain Suite (8 Tables)
-15. `purchase_orders`: Inbound procurement headers (`po_number`, `supplier_id`, `status`, `total_amount`, `expected_delivery_date`).
-16. `po_lines`: Line-item SKU breakdown (`po_id`, `item_id`, `quantity_ordered`, `unit_price`, `total_price`).
-17. `supplier_quotations`: Price quotes solicited from suppliers during procurement tenders.
-18. `quotation_lines`: Specific unit pricing offered by suppliers during bidding.
-19. `goods_received_notes`: Physical receipt inspection records (`grn_number`, `po_id`, `warehouse_id`, `received_by`, `received_at`).
-20. `grn_lines`: Inbound unit counts received with strict 5% over-receipt tolerance checking.
-21. `supplier_returns`: Outbound debit notes and return authorizations for damaged or non-conforming items.
-22. `supplier_return_lines`: Specific items returned to suppliers with credit reconciliation status.
+#### 4. Inventory Movements & Inter-Warehouse Transfers (2 Tables)
+12. `stock_movements`: Append-only inventory ledger recording every quantity delta (`movement_type`: `SALE`, `GRN`, `ADJUSTMENT`, `RETURN`, `TRANSFER`), `qty_change`, `actor_id`, and UTC timestamp.
+13. `stock_transfers`: Inter-warehouse inventory transfer vouchers tracking source/destination warehouses and quantity moved.
 
-#### 6. Inventory Movements & Stock Control Suite (5 Tables)
-23. `stock_movements`: Append-only, double-entry inventory audit ledger tracking all quantity deltas (`movement_type`: `SALE`, `GRN`, `ADJUSTMENT`, `RETURN`, `TRANSFER`).
-24. `stock_adjustments`: Manager-authorized stock count reconciliations and shrinkage write-offs.
-25. `stock_adjustment_lines`: Individual SKU variance lines within an adjustment voucher.
-26. `stock_transfers`: Inter-warehouse or inter-branch inventory transfer transit vouchers.
-27. `stock_transfer_lines`: Units transferred between source and destination warehouses.
+#### 5. Purchasing, Receiving & Payables Suite (8 Tables)
+14. `purchase_orders`: Inbound procurement headers (`po_number`, `supplier_id`, `status`, `expected_date`, `total_cost`, `created_by`).
+15. `po_lines`: PO line items (`po_id`, `item_id`, `ordered_qty`, `received_qty`, `unit_price`).
+16. `po_draft_backups`: 30-second auto-saved client PO draft state for instant crash/tab recovery.
+17. `goods_received_notes`: Physical receipt inspection records (`grn_number`, `po_id`, `received_by`, `received_at`).
+18. `grn_lines`: Received SKU quantities validated against the strict **5% over-receipt tolerance cap**.
+19. `return_notes`: Outbound supplier debit/return headers for damaged or over-delivered goods.
+20. `return_note_lines`: Line items returned to suppliers (`item_id`, `qty_returned`, `unit_cost`, `reason`).
+21. `supplier_bills`: 3-way matched supplier payable invoices (`bill_number`, `po_id`, `grn_id`, `total_amount`, `paid_amount`, `status`).
 
-#### 7. Sales, POS Checkout & Customer CRM Suite (7 Tables)
-28. `customers`: Retail loyalty profiles, commercial accounts, credit limits, and contact information.
-29. `sales`: Retail point-of-sale checkout transactions (`sale_number`, `cashier_id`, `payment_method`, `tendered_amount`, `change_due`, `card_bank`, `card_last4`, `card_approval_code`, `is_voided`).
-30. `sale_lines`: Individual basket SKUs sold (`sale_id`, `item_id`, `quantity`, `unit_price`, `discount_pct`, `line_total`).
-31. `sales_quotations`: Outbound formal estimates and commercial pro-forma offers for B2B clients.
-32. `sales_quotation_lines`: Line items detailed in outbound sales quotations.
-33. `sales_invoices`: Official tax invoices generated for commercial B2B settlement.
-34. `sales_invoice_lines`: Detailed line items and applicable tax brackets on commercial invoices.
+#### 6. POS Checkout & B2B Sales Suite (11 Tables)
+22. `customers`: Retail & commercial B2B customer accounts (`customer_code`, `name`, `email`, `phone`, `credit_limit`).
+23. `sales`: POS checkout receipts (`sale_number`, `cashier_id`, `payment_method`, `tendered_amount`, `change_due`, `card_bank`, `card_last4`, `card_approval_code`, `is_voided`, UTC `created_at`).
+24. `sale_lines`: Individual POS basket lines (`sale_id`, `item_id`, `qty`, `unit_price`, `discount_pct`, `line_total`).
+25. `sales_quotations`: Formal outbound customer price quotes (`quote_number`, `customer_id`, `valid_until`, `status`).
+26. `sales_quotation_lines`: Quoted SKUs, quantities, discounts, and unit prices.
+27. `sales_orders`: Confirmed B2B orders converted from quotations or created directly (`order_number`, `status`, `customer_id`).
+28. `sales_order_lines`: Confirmed order SKUs and fulfillment quantities.
+29. `sales_invoices`: Commercial tax invoices generated on order dispatch (`invoice_number`, `total_amount`, `paid_amount`, `status`).
+30. `sales_invoice_lines`: Tax invoice SKU line breakdowns.
+31. `customer_returns`: Retail/B2B customer RMA return requests (`rma_number`, `sale_id`, `status`).
+32. `customer_return_lines`: Returned SKU quantities and refund amounts.
+
+#### 7. Multi-Agent AI Orchestration & Governance (2 Tables)
+33. `agent_cases`: Persisted LangGraph blackboard (`case_id`, `tenant_id`, `initiator_role`, `status`, `blackboard_json`, `step_count`).
+34. `approvals`: Human-in-the-loop review queue (`approval_id`, `case_id`, `action_type`, `proposed_payload_json`, `dry_run_diff_json`, `evidence_json`, `status`, `decided_by`).
+
+> *Observability Stores:* Multi-agent execution traces append to `logs/traces.jsonl` and sanitized sign-in email records append to `logs/login_emails.jsonl`.
 
 ---
 
@@ -397,177 +404,19 @@ CMD ["python", "project/main.py", "--seed", "--serve", "--host", "0.0.0.0", "--p
 
 ---
 
-## 8. GitHub Actions CI/CD Pipeline Blueprint
+## 8. Dual GitHub Actions CI/CD & Production Cloud Pipelines
 
-The following complete GitHub Actions workflow (`.github/workflows/ci-cd.yml`) defines end-to-end automated verification, test matrix execution, Docker image building, and production deployment:
+Zentio ERP runs two live, automated GitHub Actions workflows in `.github/workflows/`:
 
-```yaml
-name: Zentio ERP CI/CD Pipeline
+1. **[`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) — Free Quality Gate & Render Deploy Hook**
+   - **`backend-test`**: Installs Python 3.11 + `project/requirements.txt`, compiles `project/main.py` & `project/erp/app.py`, verifies imports, and runs all **455 Pytest tests** (`0` failures) in offline isolated mode.
+   - **`frontend-build`**: Installs Node 20 dependencies, executes `npm run build` in `project/web/`, and verifies `project/web/out/index.html` exists.
+   - **`benchmark-lock`**: Verifies the locked 90-case benchmark suite across both Linux LF (`e205a1b0...`) and canonical Windows CRLF (`56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`) checkouts.
+   - **`render-deploy`**: Triggers `POST` to `secrets.RENDER_DEPLOY_HOOK_URL` on pushes to `main` (skips cleanly if unset).
 
-on:
-  push:
-    branches: [ main, develop ]
-    tags: [ 'v*' ]
-  pull_request:
-    branches: [ main, develop ]
-
-env:
-  PYTHON_VERSION: "3.11"
-  NODE_VERSION: "20.x"
-  PORT: 8000
-
-jobs:
-  # -------------------------------------------------------------
-  # Job 1: Backend Automated Test Matrix & Code Verification
-  # -------------------------------------------------------------
-  backend-test:
-    name: Backend Test Suite (455 Tests)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
-
-      - name: Setup Python Runtime
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: 'pip'
-
-      - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r project/requirements.txt pytest flake8
-
-      - name: Lint Python Codebase
-        run: |
-          flake8 project/ --count --select=E9,F63,F7,F82 --show-source --statistics
-
-      - name: Run Full Pytest Suite
-        run: |
-          pytest project/tests/ -v -p no:cacheprovider --durations=10
-
-      - name: Verify Knowledge Base Integrity
-        run: |
-          pytest project/tests/test_kb_docs.py -v
-
-  # -------------------------------------------------------------
-  # Job 2: Frontend Static Build & Type Validation
-  # -------------------------------------------------------------
-  frontend-build:
-    name: Frontend Build & Static Export
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js Runtime
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: project/web/package-lock.json
-
-      - name: Install Frontend Dependencies
-        working-directory: project/web
-        run: npm ci
-
-      - name: Build Next.js Static Export
-        working-directory: project/web
-        run: npm run build
-
-      - name: Upload Static UI Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: nextjs-static-export
-          path: project/web/out/
-          retention-days: 7
-
-  # -------------------------------------------------------------
-  # Job 3: Locked Benchmark & Seeder Verification
-  # -------------------------------------------------------------
-  benchmark-verification:
-    name: Benchmark Suite Lock Check
-    needs: [ backend-test ]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: 'pip'
-
-      - name: Install Dependencies
-        run: pip install -r project/requirements.txt
-
-      - name: Verify Benchmark SHA-256 Fingerprint
-        run: |
-          python -c "
-          from project.benchmarks.scorer import suite_fingerprint
-          fp = suite_fingerprint()
-          expected = '56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e'
-          assert fp == expected, f'Benchmark fingerprint mismatch: {fp} != {expected}'
-          print('Benchmark Suite Lock Verified:', fp)
-          "
-
-  # -------------------------------------------------------------
-  # Job 4: Container Build & Container Registry Push
-  # -------------------------------------------------------------
-  docker-build:
-    name: Build & Push Docker Image
-    needs: [ backend-test, frontend-build, benchmark-verification ]
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-    steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: actions/setup-buildx-action@v3
-
-      - name: Login to GitHub Container Registry (GHCR)
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract Docker Metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=semver,pattern={{version}}
-
-      - name: Build and Push Production Image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  # -------------------------------------------------------------
-  # Job 5: Production Deployment Webhook / Cloud Run
-  # -------------------------------------------------------------
-  deploy-production:
-    name: Trigger Production Deployment
-    needs: [ docker-build ]
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-    steps:
-      - name: Deploy to Cloud Provider (Webhook / CLI)
-        run: |
-          echo "Triggering deployment for image: ghcr.io/${{ github.repository }}:latest"
-          # Example webhook trigger:
-          # curl -X POST "${{ secrets.DEPLOY_WEBHOOK_URL }}"
-```
+2. **[`.github/workflows/deploy-azure.yml`](../.github/workflows/deploy-azure.yml) — Azure Container Apps Continuous Deployment**
+   - Builds the multi-stage `Dockerfile` and pushes both commit-SHA and `:latest` images to Docker Hub (`dimalshxperera/zentio-erp`).
+   - Authenticates via Microsoft Entra ID service principal (`zentio-erp-github-cd`) and rolls out a zero-downtime update to Container App `zentio-erp` in resource group `ZentioERP-RG` (`East Asia`, listening on `0.0.0.0:8000`).
 
 ---
 
@@ -575,13 +424,13 @@ jobs:
 
 Before any production release or pull request merge, the system must pass all **7 Quality Gates**:
 
-1. **Gate 1 (Unit & Integration Tests)**: All 455 pytest test cases must pass with 0 failures (`pytest project/tests/ -q -p no:cacheprovider`).
-2. **Gate 2 (Knowledge Base Consistency)**: All 4 Markdown manuals under `project/kb_docs/` must strictly match the 34 ORM table definitions and 5% threshold numbers (`pytest project/tests/test_kb_docs.py`).
-3. **Gate 3 (Frontend Compilation)**: Next.js static build must export cleanly without TypeScript or React hydration errors (`npm --prefix project/web run build`).
-4. **Gate 4 (Benchmark Suite Integrity)**: Benchmark SHA-256 fingerprint must match `56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`.
-5. **Gate 5 (Zero Secret Exposure)**: Startup logs, trace files, and health endpoints must scrub and redact all passwords, JWT secrets, and API keys.
-6. **Gate 6 (Immutability of System Entities)**: Main tenant `tenant_demo` and built-in system roles must remain completely protected from deletion or suspension.
-7. **Gate 7 (Single-Port Conformance)**: The application must serve both the Next.js SPA, all 11 REST API routers, and Swagger documentation through port `8000`.
+1. **Gate 1 (Unit & Integration Tests)**: All 455 pytest test cases must pass with 0 failures (`python -m pytest project/tests -q -p no:cacheprovider`).
+2. **Gate 2 (Knowledge Base Consistency)**: All 4 Markdown manuals under `project/kb_docs/` must strictly match the 34 ORM table definitions and 5% threshold numbers (`python -m pytest project/tests/test_kb_docs.py -q`).
+3. **Gate 3 (Frontend Compilation)**: Next.js static build must export cleanly (`npm --prefix project/web run build` -> `project/web/out/index.html`).
+4. **Gate 4 (Benchmark Suite Integrity)**: Canonical CRLF benchmark SHA-256 fingerprint must match `56930919052bbb3328be524ca3d5fe6cc4a30c5b06207299207b6853e45dc99e`.
+5. **Gate 5 (Zero Secret Exposure)**: Startup logs, trace files, and `/api/health` must scrub and redact all passwords, JWT secrets, DB credentials, and API keys.
+6. **Gate 6 (Immutability of System Entities)**: Main tenant `tenant_demo` and built-in system roles remain strictly protected from deletion or suspension.
+7. **Gate 7 (Single-Port Conformance)**: FastAPI serves the static Next.js SPA, all 14 REST routers (`/api/*`), and Swagger `/docs` through port `8000`.
 
 ---
-*Document Version: Release 3.0 Final | Innodata AI Catalyst '26 | Team Neural Drift (SLIIT)*
+*Document Version: Release 3.1 (v3.1.0) | Team Neural Drift (SLIIT)*
