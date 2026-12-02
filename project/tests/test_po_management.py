@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -17,7 +18,6 @@ from project.erp.database import (
     get_db,
     init_db,
 )
-from project.erp.email_service import get_colombo_now
 from project.erp.models import Item, Supplier
 from project.erp.seed import seed_database
 
@@ -129,8 +129,8 @@ async def test_po_auto_number_concurrency_150_items_crud_and_filters(tmp_path: P
             assert len(bulk_po["lines"]) == 150
             assert bulk_po["po_number"].startswith("PO-")
 
-            # 4. Search and date-wise filter
-            today_str = get_colombo_now().strftime("%Y-%m-%d")
+            # 4. Search and date-wise filter (API filters created_at in UTC)
+            today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             search_resp = await client.get(
                 f"/api/po/?search={bulk_po['po_number']}&date_from={today_str}&sort=desc",
                 headers=hdr,
